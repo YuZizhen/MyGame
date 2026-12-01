@@ -1,7 +1,9 @@
 import Phaser from "phaser";
+import { repairArmor } from "../domain/armor";
 import {
   containerCapacity,
   containerUsedCells,
+  itemCurrentValue,
   listContainerItems,
   moveStoredItemToPosition,
   rotatedSize,
@@ -75,7 +77,7 @@ interface ItemDetailAnchor {
 
 type ItemDetailSelection = (
   | { source: "chest"; itemId: string; chestId: string; confirmingDiscard?: false }
-  | { source: "weapon" | "rangedWeapon"; itemId: string; confirmingDiscard?: false }
+  | { source: "weapon" | "rangedWeapon" | "armor"; itemId: string; confirmingDiscard?: false }
   | { source: StoredContainerSlot; itemId: string; confirmingDiscard: boolean }
 ) & { anchor: ItemDetailAnchor };
 
@@ -415,7 +417,7 @@ export class HudScene extends Phaser.Scene {
     this.addPauseText(545, 352, "操作", { fontSize: "13px", fontStyle: "bold", color: "#d3923c" });
     const controls = [
       ["移动", "W A S D"], ["攻击", "鼠标左键 / 空格"], ["翻滚", "Shift"], ["搜索 / 互动", "按住 E"],
-      ["使用药剂", "Q"], ["打开行囊", "Tab"], ["暂停 / 返回", "Esc"],
+      ["医疗 / 甲修", "Q / H"], ["打开行囊", "Tab"], ["暂停 / 返回", "Esc"],
     ];
     controls.forEach(([label, key], index) => {
       const y = 383 + index * 25;
@@ -427,7 +429,7 @@ export class HudScene extends Phaser.Scene {
   private drawPauseGuide(): void {
     this.addPauseText(545, 205, "灰烬地穴", { fontSize: "20px", fontStyle: "bold", color: "#e2d4b5" });
     this.addPauseText(545, 240, "单机 PvE 暗黑搜打撤", { fontSize: "13px", color: "#d3923c" });
-    this.addPauseText(545, 282, "进入地穴，击败怪物并搜索装备；\n在风险加剧前选择撤离，将战利品带回仓库。\n\n完整撤离会保留全部负载。\n危急时可以丢包撤离，只保留武器与胸挂。", {
+    this.addPauseText(545, 282, "进入地穴，击败怪物并搜索装备；\n在风险加剧前选择撤离，将战利品带回仓库。\n\n完整撤离会保留全部负载。\n丢包撤离保留武器、已穿戴护甲与胸挂。", {
       fontSize: "14px", color: "#aeb8bb", lineSpacing: 8, wordWrap: { width: 335, useAdvancedWrap: true },
     });
     this.pauseGraphics.lineStyle(1, 0x273138, 1).lineBetween(545, 445, 885, 445);
@@ -548,8 +550,8 @@ export class HudScene extends Phaser.Scene {
         x + 28,
         y + 82,
         dropPack
-          ? "保留武器与胸挂\n丢弃背包及背包内全部物品"
-          : "保留武器、胸挂与背包\n带出所有容器内的物品",
+          ? "保留武器、已穿戴护甲与胸挂\n丢弃背包及背包内全部物品"
+          : "保留全部负载\n带出所有容器内的物品",
         {
           fontFamily: "Microsoft YaHei, sans-serif",
           fontSize: "18px",
@@ -730,7 +732,7 @@ export class HudScene extends Phaser.Scene {
       item = revealed.has(selection.itemId)
         ? state.chestItems.find((candidate) => candidate.id === selection.itemId)
         : undefined;
-    } else if (selection.source === "weapon" || selection.source === "rangedWeapon") {
+    } else if (selection.source === "weapon" || selection.source === "rangedWeapon" || selection.source === "armor") {
       item = loadout[selection.source]?.id === selection.itemId ? loadout[selection.source] : undefined;
     } else {
       const container = loadout[selection.source];
@@ -782,7 +784,7 @@ export class HudScene extends Phaser.Scene {
     const meta = this.add.text(
       panelX + 92,
       panelY + 48,
-      `◆ ${presentation.rarityLabel} · ${presentation.category}\n${item.width}×${item.height} 格 · 价值 ${item.value}`,
+      `◆ ${presentation.rarityLabel} · ${presentation.category}\n${item.width}×${item.height} 格 · 价值 ${itemCurrentValue(item)}`,
       {
         fontFamily: "Microsoft YaHei, sans-serif",
         fontSize: "12px",
@@ -815,7 +817,16 @@ export class HudScene extends Phaser.Scene {
       const currentWeapon = weaponSlotFor(item) === "ranged" ? loadout.rangedWeapon : loadout.weapon;
       detailObjects.push(...this.drawWeaponComparison(panelX, panelY, item, currentWeapon));
     } else {
-      detailObjects.push(this.add.text(panelX + 20, panelY + 230, this.detailValueText(item), {
+      let details = this.detailValueText(item);
+      const equippedArmor = loadout.armor?.armorStats;
+      if (item.repairStats && equippedArmor) {
+        const { restoreAmount, maxDurabilityLoss } = item.repairStats;
+        const repaired = repairArmor(equippedArmor, restoreAmount, maxDurabilityLoss);
+        if (repaired) {
+          details = `维修预览  ${equippedArmor.currentDurability}/${equippedArmor.maxDurability} → ${repaired.currentDurability}/${repaired.maxDurability}\n${details}`;
+        }
+      }
+      detailObjects.push(this.add.text(panelX + 20, panelY + 230, details, {
         fontFamily: "Microsoft YaHei, sans-serif",
         fontSize: "13px",
         lineSpacing: 7,
@@ -841,17 +852,25 @@ export class HudScene extends Phaser.Scene {
         this.game.events.emit("loot:take", { chestId: selection.chestId, itemId: selection.itemId });
       });
     } else {
-      const primaryLabel = selection.source === "weapon" || selection.source === "rangedWeapon"
+      const primaryLabel = selection.source === "weapon" || selection.source === "rangedWeapon" || selection.source === "armor"
         ? "卸下到背包"
+        : item.armorStats
+          ? "穿戴护甲"
+        : item.repairStats
+          ? "使用甲修"
         : item.tags.includes("weapon")
           ? "装备武器"
           : `移入${selection.source === "rig" ? "背包" : "胸挂"}`;
       this.createDetailButton(panelX + 14, buttonY, 96, primaryLabel, "primary", () => {
+        if (item.repairStats && (selection.source === "rig" || selection.source === "backpack")) {
+          this.game.events.emit("loadout:item-repair", { source: selection.source, itemId: selection.itemId });
+          return;
+        }
         this.itemDetailSelection = undefined;
         this.registry.set("itemDetailOpen", false);
         this.game.events.emit("loadout:item-action", { source: selection.source, itemId: selection.itemId });
       });
-      if (selection.source !== "weapon" && selection.source !== "rangedWeapon") {
+      if (selection.source === "rig" || selection.source === "backpack") {
         const storedSelection = selection as ItemDetailSelection & { source: StoredContainerSlot; confirmingDiscard: boolean };
         const discardLabel = storedSelection.confirmingDiscard
           ? state.chestId ? "确认退回宝箱" : "确认永久丢弃"
@@ -877,7 +896,7 @@ export class HudScene extends Phaser.Scene {
 
   private detailValueText(item: LootItem | ItemInstance): string {
     const corruption = "corruption" in item && item.corruption > 0 ? ` · 腐化 ${item.corruption}` : "";
-    return `占用 ${item.width}×${item.height} 格 · 撤离结算价值 ${item.value}${corruption}`;
+    return `占用 ${item.width}×${item.height} 格 · 撤离结算价值 ${itemCurrentValue(item)}${corruption}`;
   }
 
   private drawWeaponComparison(
@@ -1067,7 +1086,9 @@ export class HudScene extends Phaser.Scene {
 
   private lootItemDetail(item: LootItem, currentWeapon: ItemInstance | undefined): string {
     if (!item.weaponStats) {
-      if (item.quantity !== undefined) return `${item.name} ×${item.quantity} · ${item.width}×${item.height} · 价值 ${item.value}`;
+      if (item.armorStats) return `耐久 ${item.armorStats.currentDurability}/${item.armorStats.maxDurability} · ${item.armorStats.tier} 级护甲`;
+      if (item.repairStats) return `恢复 ${item.repairStats.restoreAmount} 耐久 · 甲修`;
+      if (item.quantity !== undefined) return `×${item.quantity}/60 发 · ${item.width}×${item.height} · 价值 ${itemCurrentValue(item)}`;
       if (item.medicalStats) return `恢复 ${item.medicalStats.healAmount} · 使用 ${(item.medicalStats.useTimeMs / 1000).toFixed(1)}秒 · ${item.width}×${item.height}`;
       const suffix = item.tags.includes("armor") ? " · 战利品" : "";
       return `${item.width}×${item.height} · 价值 ${item.value}${suffix}`;
@@ -1126,10 +1147,10 @@ export class HudScene extends Phaser.Scene {
   private drawLoadout(loadout: NonNullable<LootUiState["loadout"]>, dragEnabled: boolean): void {
     this.lootGraphics.fillStyle(0x0b1115, 1).fillRoundedRect(474, 184, 672, 66, 10);
     this.lootGraphics.lineStyle(1, 0x344148, 0.9).strokeRoundedRect(474, 184, 672, 66, 10);
-    this.lootGraphics.lineStyle(1, 0x344148, 0.8).lineBetween(810, 190, 810, 244);
+    this.lootGraphics.lineStyle(1, 0x344148, 0.8).lineBetween(698, 190, 698, 244).lineBetween(922, 190, 922, 244);
     const drawWeaponSlot = (
       item: ItemInstance | undefined,
-      source: "weapon" | "rangedWeapon",
+      source: "weapon" | "rangedWeapon" | "armor",
       x: number,
       label: string,
     ): void => {
@@ -1142,13 +1163,15 @@ export class HudScene extends Phaser.Scene {
       }).setDepth(103);
       const detail = this.add.text(x + 74, 219, stats
         ? `伤害 ${stats.damage} · DPS ${weaponDamagePerSecond(item!)?.toFixed(1)}${stats.kind === "ranged" ? ` · ${stats.loadedAmmo ?? 0}/${stats.magazineSize ?? 0}` : ""}`
-        : "当前槽位为空", {
+        : item?.armorStats
+          ? `耐久 ${item.armorStats.currentDurability}/${item.armorStats.maxDurability}`
+          : "当前槽位为空", {
         fontFamily: "Microsoft YaHei, sans-serif", fontSize: "11px", color: "#96a3a7",
       }).setDepth(103);
-      const button = this.add.rectangle(x, 184, 336, 66, 0xffffff, 0.001)
+      const button = this.add.rectangle(x, 184, 224, 66, 0xffffff, 0.001)
         .setOrigin(0).setDepth(104).setInteractive({ useHandCursor: true });
       button.on(Phaser.Input.Events.POINTER_DOWN, () => {
-        if (item) this.selectItem({ source, itemId: item.id, anchor: { x, y: 184, width: 336, height: 66 } });
+        if (item) this.selectItem({ source, itemId: item.id, anchor: { x, y: 184, width: 224, height: 66 } });
       });
       this.lootObjects.push(slotLabel, name, detail, button);
       if (item) {
@@ -1158,7 +1181,8 @@ export class HudScene extends Phaser.Scene {
       }
     };
     drawWeaponSlot(loadout.weapon, "weapon", 474, "[1] 近战");
-    drawWeaponSlot(loadout.rangedWeapon, "rangedWeapon", 810, "[2] 远程");
+    drawWeaponSlot(loadout.rangedWeapon, "rangedWeapon", 698, "[2] 远程");
+    drawWeaponSlot(loadout.armor, "armor", 922, "护甲");
 
     this.drawContainer(loadout, loadout.rig, 474, 282, 302, 280, "胸挂", dragEnabled);
     if (loadout.backpack) {
@@ -1431,6 +1455,7 @@ export class HudScene extends Phaser.Scene {
         graphics.lineStyle(8 * scale, 0x76513d, 1).beginPath().moveTo(centerX - 24 * scale, centerY + 20 * scale).lineTo(centerX + 20 * scale, centerY - 20 * scale).strokePath();
         graphics.fillStyle(0x9da8ab, 1).fillTriangle(centerX + 4 * scale, centerY - 18 * scale, centerX + 31 * scale, centerY - 28 * scale, centerX + 22 * scale, centerY + 2 * scale);
         break;
+      case "repair":
       case "armor":
         graphics.fillStyle(0x626d72, 1).fillPoints([
           new Phaser.Geom.Point(centerX - 27 * scale, centerY - 23 * scale),
@@ -1510,7 +1535,7 @@ export class HudScene extends Phaser.Scene {
 
     this.objectiveText.setText(state.objective);
     this.statusText.setText(
-      `生命 ${Math.ceil(state.hp)} / ${state.maxHp}   ·   行囊 ${state.inventoryUsed}/${state.inventoryCapacity}\n探索 ${state.roomsExplored}/${state.totalRooms}   ·   医疗 ${state.potions}   ·   翻滚 ${state.rollReady ? "就绪" : "冷却"}`,
+      `生命 ${Math.ceil(state.hp)} / ${state.maxHp}   ·   ${state.armor ? `护甲 ${state.armor.current}/${state.armor.max}` : `行囊 ${state.inventoryUsed}/${state.inventoryCapacity}`}\n探索 ${state.roomsExplored}/${state.totalRooms}   ·   医疗 ${state.potions}   ·   翻滚 ${state.rollReady ? "就绪" : "冷却"}`,
     );
     this.corruptionText
       .setText(`腐化\n${state.corruption}`)

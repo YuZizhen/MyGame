@@ -5,10 +5,12 @@ import {
   createEmptyContainer,
   itemCurrentValue,
   listContainerItems,
+  mergeAmmoStacks,
   weaponSlotFor,
   type ExtractionResult,
   type ItemInstance,
 } from "../domain/loadout";
+import { quoteWorkshopRepair } from "../domain/armor";
 
 export const PROFILE_SCHEMA_VERSION = 3 as const;
 export const MARKET_SELL_RATES = {
@@ -56,7 +58,7 @@ export interface ActiveRunRecord {
 }
 
 export interface MarketCatalogItem {
-  sku: "service_pistol" | "semi_rifle" | "light_ammo" | "rifle_ammo" | "field_bandage" | "field_medkit";
+  sku: string;
   price: number;
   item: Omit<ItemInstance, "id">;
 }
@@ -68,6 +70,11 @@ export const MARKET_CATALOG: readonly MarketCatalogItem[] = [
   { sku: "rifle_ammo", price: 36, item: { definitionId: "rifle_ammo", name: "步枪弹药", width: 1, height: 2, tags: ["ammo"], value: 54, corruption: 0, rarity: "common", icon: "ammo", quantity: 60, maxQuantity: 60, ammoType: "rifle" } },
   { sku: "field_bandage", price: 14, item: { definitionId: "field_bandage", name: "战地绷带", width: 1, height: 1, tags: ["medicine"], value: 16, corruption: 0, rarity: "common", icon: "pouch", medicalStats: { healAmount: 25, useTimeMs: 900 } } },
   { sku: "field_medkit", price: 32, item: { definitionId: "field_medkit", name: "野战医疗包", width: 1, height: 2, tags: ["medicine"], value: 38, corruption: 0, rarity: "common", icon: "medkit", medicalStats: { healAmount: 50, useTimeMs: 1800 } } },
+  { sku: "scout_armor", price: 58, item: { definitionId: "scout_armor", name: "巡行软甲", width: 2, height: 2, tags: ["armor"], value: 58, corruption: 0, icon: "armor", armorStats: { tier: 1, currentDurability: 50, maxDurability: 50, damageReduction: 0.30 } } },
+  { sku: "forge_armor", price: 125, item: { definitionId: "forge_armor", name: "余烬板甲", width: 2, height: 2, tags: ["armor"], value: 125, corruption: 0, rarity: "magic", icon: "armor", armorStats: { tier: 2, currentDurability: 70, maxDurability: 70, damageReduction: 0.42 } } },
+  { sku: "warden_armor", price: 210, item: { definitionId: "warden_armor", name: "守门重甲", width: 2, height: 3, tags: ["armor"], value: 210, corruption: 0, rarity: "rare", icon: "armor", armorStats: { tier: 3, currentDurability: 90, maxDurability: 90, damageReduction: 0.55 } } },
+  { sku: "patch_kit", price: 12, item: { definitionId: "patch_kit", name: "简易甲修", width: 1, height: 1, tags: ["tool", "tactical"], value: 12, corruption: 0, icon: "repair", repairStats: { restoreAmount: 15, maxDurabilityLoss: 5, useTimeMs: 1400 } } },
+  { sku: "forge_kit", price: 42, item: { definitionId: "forge_kit", name: "高级甲修", width: 1, height: 2, tags: ["tool", "tactical"], value: 42, corruption: 0, rarity: "magic", icon: "repair", repairStats: { restoreAmount: 75, maxDurabilityLoss: 15, useTimeMs: 2600 } } },
 ];
 
 export interface StorageAdapter {
@@ -110,7 +117,7 @@ const ITEM_TAGS = new Set([
   "red_cargo",
 ]);
 const ITEM_RARITIES = new Set(["common", "magic", "rare", "red"]);
-const ITEM_ICONS = new Set(["gem", "pouch", "ring", "blade", "scroll", "helm", "axe", "armor", "relic", "pistol", "rifle", "ammo", "medkit"]);
+const ITEM_ICONS = new Set(["gem", "pouch", "ring", "blade", "scroll", "helm", "axe", "armor", "repair", "relic", "pistol", "rifle", "ammo", "medkit"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -152,6 +159,22 @@ function isMedicalStats(value: unknown): boolean {
     && isFiniteNonNegative(value.useTimeMs) && Number(value.useTimeMs) > 0;
 }
 
+function isArmorStats(value: unknown): boolean {
+  return isRecord(value)
+    && (value.tier === 1 || value.tier === 2 || value.tier === 3)
+    && Number.isSafeInteger(value.maxDurability) && Number(value.maxDurability) > 0
+    && Number.isSafeInteger(value.currentDurability) && Number(value.currentDurability) >= 0
+    && Number(value.currentDurability) <= Number(value.maxDurability)
+    && isFiniteNonNegative(value.damageReduction) && Number(value.damageReduction) <= 1;
+}
+
+function isRepairStats(value: unknown): boolean {
+  return isRecord(value)
+    && Number.isSafeInteger(value.restoreAmount) && Number(value.restoreAmount) > 0
+    && Number.isSafeInteger(value.maxDurabilityLoss) && Number(value.maxDurabilityLoss) >= 0
+    && isFiniteNonNegative(value.useTimeMs) && Number(value.useTimeMs) > 0;
+}
+
 function isItem(value: unknown): value is ItemInstance {
   if (!isRecord(value)) return false;
   return (
@@ -172,7 +195,9 @@ function isItem(value: unknown): value is ItemInstance {
     (value.quantity === undefined || (Number.isInteger(value.quantity) && Number(value.quantity) >= 1 && Number(value.quantity) <= 60)) &&
     (value.maxQuantity === undefined || value.maxQuantity === 60) &&
     (value.ammoType === undefined || value.ammoType === "light" || value.ammoType === "rifle") &&
-    (value.medicalStats === undefined || isMedicalStats(value.medicalStats))
+    (value.medicalStats === undefined || isMedicalStats(value.medicalStats)) &&
+    (value.armorStats === undefined || (value.tags.includes("armor") && isArmorStats(value.armorStats))) &&
+    (value.repairStats === undefined || isRepairStats(value.repairStats))
   );
 }
 
@@ -342,10 +367,30 @@ export function saveProfile(storage: StorageAdapter, profile: PlayerProfile): bo
 function cloneItem(item: ItemInstance): ItemInstance {
   return {
     ...item,
+    deployedAmmoValue: undefined,
     tags: [...item.tags],
     weaponStats: item.weaponStats ? { ...item.weaponStats } : undefined,
     medicalStats: item.medicalStats ? { ...item.medicalStats } : undefined,
+    armorStats: item.armorStats ? { ...item.armorStats } : undefined,
+    repairStats: item.repairStats ? { ...item.repairStats } : undefined,
   };
+}
+
+function insertWarehouseItem(warehouse: ItemInstance[], item: ItemInstance, prepared: readonly string[]): void {
+  const existing = warehouse.findIndex((candidate) => candidate.id === item.id);
+  if (existing >= 0) {
+    warehouse[existing] = cloneItem(item);
+    return;
+  }
+  let remainder: ItemInstance | undefined = cloneItem(item);
+  for (let index = 0; index < warehouse.length && remainder; index += 1) {
+    if (prepared.includes(warehouse[index].id)) continue;
+    const merged = mergeAmmoStacks(warehouse[index], remainder);
+    if (!merged) continue;
+    warehouse[index] = merged.stack;
+    remainder = merged.remainder;
+  }
+  if (remainder) warehouse.push(remainder);
 }
 
 export function applyExtraction(
@@ -358,6 +403,7 @@ export function applyExtraction(
   const retainedItems = [
     ...(extraction.retained.weapon ? [extraction.retained.weapon] : []),
     ...(extraction.retained.rangedWeapon ? [extraction.retained.rangedWeapon] : []),
+    ...(extraction.retained.armor ? [extraction.retained.armor] : []),
     ...listContainerItems(extraction.retained.rig),
     ...(extraction.retained.backpack ? listContainerItems(extraction.retained.backpack) : []),
   ];
@@ -367,10 +413,14 @@ export function applyExtraction(
   const storableRetainedItems = retainedItems.filter((item) => item.value > 0);
   const meaningfulDroppedItems = droppedItems.filter((item) => item.value > 0);
   const deployedIds = new Set(profile.activeRun?.deployedItems.map((item) => item.id) ?? []);
-  const newlyAcquiredItems = storableRetainedItems.filter((item) => !deployedIds.has(item.id));
-  const warehouse = new Map(profile.warehouse.map((item) => [item.id, cloneItem(item)]));
-  storableRetainedItems.forEach((item) => warehouse.set(item.id, cloneItem(item)));
-  const retainedValue = newlyAcquiredItems.reduce((total, item) => total + itemCurrentValue(item), 0);
+  const warehouse = profile.warehouse.map(cloneItem);
+  storableRetainedItems.forEach((item) => insertWarehouseItem(warehouse, item, profile.preparedItemIds));
+  const retainedValue = storableRetainedItems.reduce((total, item) => {
+    if (item.deployedAmmoValue !== undefined && item.quantity !== undefined && item.maxQuantity) {
+      return total + Math.max(0, Math.round(item.value * item.quantity / item.maxQuantity - item.deployedAmmoValue));
+    }
+    return total + (deployedIds.has(item.id) ? 0 : itemCurrentValue(item));
+  }, 0);
   const droppedValue = meaningfulDroppedItems.reduce((total, item) => total + itemCurrentValue(item), 0);
   const retainedContainerIds = [
     extraction.retained.rig.id,
@@ -387,7 +437,7 @@ export function applyExtraction(
     processedExtractionIds: [...profile.processedExtractionIds, recordId],
     processedTransactionIds: profile.processedTransactionIds,
     preparedItemIds: profile.preparedItemIds.filter((id) => !deployedIds.has(id)),
-    warehouse: [...warehouse.values()],
+    warehouse,
     activeRun: undefined,
     lastExtraction: {
       id: recordId,
@@ -419,7 +469,7 @@ export function commitExtraction(
   return { ok: true, profile, loadStatus: loaded.status };
 }
 
-export function warehouseSaleValue(item: Pick<ItemInstance, "value" | "tags" | "quantity" | "maxQuantity">): number {
+export function warehouseSaleValue(item: Pick<ItemInstance, "value" | "tags" | "quantity" | "maxQuantity" | "armorStats">): number {
   const rate = item.tags.includes("red_cargo")
     ? MARKET_SELL_RATES.redCargo
     : item.tags.includes("weapon") || item.tags.includes("armor")
@@ -427,7 +477,10 @@ export function warehouseSaleValue(item: Pick<ItemInstance, "value" | "tags" | "
       : item.tags.some((tag) => tag === "medicine" || tag === "ammo" || tag === "tactical" || tag === "tool")
         ? MARKET_SELL_RATES.supplies
         : MARKET_SELL_RATES.valuable;
-  const currentValue = itemCurrentValue(item);
+  const armor = item.armorStats;
+  const originalMax = armor ? ({ 1: 50, 2: 70, 3: 90 })[armor.tier] : 1;
+  const condition = armor ? 0.15 + 0.85 * Math.min(1, armor.currentDurability / originalMax) : 1;
+  const currentValue = itemCurrentValue(item) * condition;
   return currentValue <= 0 ? 0 : Math.max(1, Math.floor(currentValue * rate));
 }
 
@@ -473,6 +526,10 @@ export function commitPreparedToggle(storage: StorageAdapter, itemId: string): P
   const item = loaded.profile.warehouse.find((candidate) => candidate.id === itemId);
   if (!item) return { ok: false, error: "item_not_found" };
   const selected = loaded.profile.preparedItemIds.includes(itemId);
+  if (!selected && item.armorStats && loaded.profile.warehouse.some((candidate) =>
+    candidate.armorStats && loaded.profile.preparedItemIds.includes(candidate.id))) {
+    return { ok: false, error: "invalid_selection" };
+  }
   if (!selected && item.tags.includes("weapon")) {
     const hasPreparedWeapon = loaded.profile.warehouse.some((candidate) =>
       candidate.tags.includes("weapon")
@@ -501,12 +558,13 @@ export function commitRunStart(storage: StorageAdapter, runId: string, startedAt
   if (deployedItems.length !== selectedIds.size) return { ok: false, error: "invalid_selection" };
   const deployedWeapons = deployedItems.filter((item) => item.tags.includes("weapon"));
   if (deployedWeapons.filter((item) => weaponSlotFor(item) === "melee").length > 1
-    || deployedWeapons.filter((item) => weaponSlotFor(item) === "ranged").length > 1) {
+    || deployedWeapons.filter((item) => weaponSlotFor(item) === "ranged").length > 1
+    || deployedItems.filter((item) => item.armorStats).length > 1) {
     return { ok: false, error: "invalid_selection" };
   }
   let rig = createEmptyContainer(ASSAULT_RIG, "deployment-check-rig");
   let backpack = createEmptyContainer(EXPEDITION_BACKPACK, "deployment-check-backpack");
-  for (const item of deployedItems.filter((candidate) => !candidate.tags.includes("weapon"))) {
+  for (const item of deployedItems.filter((candidate) => !candidate.tags.includes("weapon") && !candidate.armorStats)) {
     const rigPlacement = autoPlaceItem(rig, item);
     if (rigPlacement.ok) {
       rig = rigPlacement.value;
@@ -552,13 +610,60 @@ export function commitMarketPurchase(
   if (!product) return { ok: false, error: "item_not_found" };
   if (loaded.profile.credits < product.price) return { ok: false, error: "insufficient_credits" };
   const item = cloneItem({ ...product.item, id: `purchase:${transactionId}:${sku}` });
+  const warehouse = loaded.profile.warehouse.map(cloneItem);
+  insertWarehouseItem(warehouse, item, loaded.profile.preparedItemIds);
   const profile: PlayerProfile = {
     ...loaded.profile,
     revision: loaded.profile.revision + 1,
     credits: loaded.profile.credits - product.price,
     processedTransactionIds: [...loaded.profile.processedTransactionIds, transactionId],
-    warehouse: [...loaded.profile.warehouse.map(cloneItem), item],
+    warehouse,
   };
   if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
   return { ok: true, profile, item, loadStatus: loaded.status };
+}
+
+export function commitWarehouseArmorRepair(storage: StorageAdapter, itemId: string): ProfileTransactionResult {
+  const loaded = loadWritableProfile(storage);
+  if ("ok" in loaded) return loaded;
+  const item = loaded.profile.warehouse.find((entry) => entry.id === itemId);
+  if (!item) return { ok: false, error: "item_not_found" };
+  const quote = item.armorStats && quoteWorkshopRepair(item.armorStats);
+  if (!quote) return { ok: false, error: "invalid_selection" };
+  if (loaded.profile.credits < quote.price) return { ok: false, error: "insufficient_credits" };
+  const repaired = { ...item, armorStats: quote.armor };
+  const profile: PlayerProfile = {
+    ...loaded.profile,
+    revision: loaded.profile.revision + 1,
+    credits: loaded.profile.credits - quote.price,
+    warehouse: loaded.profile.warehouse.map((entry) => entry.id === itemId ? repaired : entry),
+  };
+  if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
+  return { ok: true, profile, item: repaired, loadStatus: loaded.status };
+}
+
+export function commitWarehouseAmmoMerge(storage: StorageAdapter, itemId: string): ProfileTransactionResult {
+  const loaded = loadWritableProfile(storage);
+  if ("ok" in loaded) return loaded;
+  const item = loaded.profile.warehouse.find((entry) => entry.id === itemId);
+  if (!item?.ammoType) return { ok: false, error: "item_not_found" };
+  const prepared = new Set(loaded.profile.preparedItemIds);
+  let stack = item;
+  const warehouse = loaded.profile.warehouse.flatMap((entry) => {
+    if (prepared.has(entry.id) !== prepared.has(itemId)) return [entry];
+    const merged = mergeAmmoStacks(stack, entry);
+    if (!merged) return [entry];
+    stack = merged.stack;
+    return merged.remainder ? [merged.remainder] : [];
+  });
+  if (stack === item) return { ok: false, error: "invalid_selection" };
+  const remainingIds = new Set(warehouse.map((entry) => entry.id));
+  const profile: PlayerProfile = {
+    ...loaded.profile,
+    revision: loaded.profile.revision + 1,
+    warehouse: warehouse.map((entry) => entry.id === itemId ? stack : entry),
+    preparedItemIds: loaded.profile.preparedItemIds.filter((id) => remainingIds.has(id)),
+  };
+  if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
+  return { ok: true, profile, item: stack, loadStatus: loaded.status };
 }

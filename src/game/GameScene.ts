@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
   ASSAULT_RIG,
   EXPEDITION_BACKPACK,
@@ -112,6 +113,14 @@ interface MedicalAction {
   completesAt: number;
 }
 
+interface ArmorRepairAction {
+  kit: ItemInstance;
+  source: StoredContainerSlot;
+  armorId: string;
+  startedAt: number;
+  completesAt: number;
+}
+
 interface ControlKeys {
   up: Phaser.Input.Keyboard.Key;
   left: Phaser.Input.Keyboard.Key;
@@ -121,6 +130,7 @@ interface ControlKeys {
   roll: Phaser.Input.Keyboard.Key;
   interact: Phaser.Input.Keyboard.Key;
   usePotion: Phaser.Input.Keyboard.Key;
+  repairArmor: Phaser.Input.Keyboard.Key;
   emergencyMelee: Phaser.Input.Keyboard.Key;
   restart: Phaser.Input.Keyboard.Key;
 }
@@ -158,6 +168,7 @@ export class GameScene extends Phaser.Scene {
   private hp = PLAYER_MAX_HP;
   private reloadAction?: ReloadAction;
   private medicalAction?: MedicalAction;
+  private repairAction?: ArmorRepairAction;
   private selectedWeaponSlot: 1 | 2 = 1;
   private selectedMedicineId?: string;
   private facing = 0;
@@ -341,6 +352,7 @@ export class GameScene extends Phaser.Scene {
       this.game.events.off("input:loot-close", this.handleLootCloseShortcut, this);
       this.game.events.off("loot:take", this.handleLootTake, this);
       this.game.events.off("loadout:item-action", this.handleLoadoutItemAction, this);
+      this.game.events.off("loadout:item-repair", this.handleRepairItem, this);
       this.game.events.off("loadout:item-drop", this.handleLoadoutItemDrop, this);
       this.game.events.off("loadout:drag-state", this.handleLoadoutDragState, this);
       this.game.events.off("loadout:item-rotate", this.handleLoadoutItemRotate, this);
@@ -352,6 +364,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on("loot:take", this.handleLootTake, this);
     this.game.events.on("input:loot-close", this.handleLootCloseShortcut, this);
     this.game.events.on("loadout:item-action", this.handleLoadoutItemAction, this);
+    this.game.events.on("loadout:item-repair", this.handleRepairItem, this);
     this.game.events.on("loadout:item-drop", this.handleLoadoutItemDrop, this);
     this.game.events.on("loadout:drag-state", this.handleLoadoutDragState, this);
     this.game.events.on("loadout:item-rotate", this.handleLoadoutItemRotate, this);
@@ -477,6 +490,7 @@ export class GameScene extends Phaser.Scene {
     this.hp = PLAYER_MAX_HP;
     this.reloadAction = undefined;
     this.medicalAction = undefined;
+    this.repairAction = undefined;
     this.selectedWeaponSlot = 1;
     this.selectedMedicineId = undefined;
     this.facing = 0;
@@ -531,7 +545,14 @@ export class GameScene extends Phaser.Scene {
   private applyActiveRunLoadout(): void {
     const loaded = loadProfile(window.localStorage);
     if (loaded.profile.activeRun?.id !== this.runId) return;
-    for (const item of loaded.profile.activeRun.deployedItems) {
+    for (const deployedItem of loaded.profile.activeRun.deployedItems) {
+      const item = deployedItem.maxQuantity && deployedItem.quantity !== undefined
+        ? { ...deployedItem, deployedAmmoValue: deployedItem.value * deployedItem.quantity / deployedItem.maxQuantity }
+        : deployedItem;
+      if (item.armorStats) {
+        this.loadout = { ...this.loadout, armor: item };
+        continue;
+      }
       if (item.tags.includes("weapon")) {
         const property = weaponSlotFor(item) === "ranged" ? "rangedWeapon" : "weapon";
         this.loadout = { ...this.loadout, [property]: { ...item, tags: [...item.tags], weaponStats: item.weaponStats ? { ...item.weaponStats } : undefined } };
@@ -1442,7 +1463,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleLoadoutItemAction(payload: {
-    source: StoredContainerSlot | "weapon" | "rangedWeapon";
+    source: StoredContainerSlot | "weapon" | "rangedWeapon" | "armor";
     itemId: string;
   }): void {
     if (!this.lootPanelOpen) return;
@@ -1450,9 +1471,14 @@ export class GameScene extends Phaser.Scene {
     let result: ReturnType<typeof unequipWeaponToBackpack>;
     let successMessage: string;
 
-    if (payload.source === "weapon" || payload.source === "rangedWeapon") {
+    if (payload.source === "armor") {
+      if (this.loadout.armor?.id !== payload.itemId) return;
+      result = unequipArmor(this.loadout);
+      successMessage = "护甲已放入背包";
+    } else if (payload.source === "weapon" || payload.source === "rangedWeapon") {
       const slot = payload.source === "rangedWeapon" ? "ranged" : "melee";
       const equipped = this.loadout[payload.source];
+      if (equipped?.id !== payload.itemId) return;
       result = equipped?.value === 0
         ? { ok: true, value: { ...this.loadout, [payload.source]: undefined } }
         : unequipWeaponToBackpack(this.loadout, slot);
@@ -1469,6 +1495,9 @@ export class GameScene extends Phaser.Scene {
           : this.loadout;
         result = equipWeaponFromContainer(equippableLoadout, item.id, payload.source);
         successMessage = `已装备 ${item.name}`;
+      } else if (item.armorStats) {
+        result = equipArmorFromContainer(this.loadout, item.id, payload.source);
+        successMessage = `已穿戴 ${item.name}`;
       } else {
         const target: StoredContainerSlot = payload.source === "backpack" ? "rig" : "backpack";
         result = moveStoredItem(this.loadout, item.id, payload.source, target);
@@ -1488,6 +1517,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.loadout = result.value;
+    if (!this.loadout.rangedWeapon) this.selectedWeaponSlot = 1;
     if (this.loadout === previousLoadout) return;
     this.pendingDiscard = undefined;
     this.game.events.emit("audio:event", "inventory.item.place");
@@ -1617,6 +1647,9 @@ export class GameScene extends Phaser.Scene {
       maxQuantity: item.maxQuantity,
       ammoType: item.ammoType,
       medicalStats: item.medicalStats ? { ...item.medicalStats } : undefined,
+      armorStats: item.armorStats ? { ...item.armorStats } : undefined,
+      repairStats: item.repairStats ? { ...item.repairStats } : undefined,
+      deployedAmmoValue: item.deployedAmmoValue,
     };
   }
 
@@ -1643,6 +1676,9 @@ export class GameScene extends Phaser.Scene {
       maxQuantity: item.maxQuantity,
       ammoType: item.ammoType,
       medicalStats: item.medicalStats ? { ...item.medicalStats } : undefined,
+      armorStats: item.armorStats ? { ...item.armorStats } : undefined,
+      repairStats: item.repairStats ? { ...item.repairStats } : undefined,
+      deployedAmmoValue: item.deployedAmmoValue,
     };
   }
 
@@ -1695,6 +1731,7 @@ export class GameScene extends Phaser.Scene {
       roll: Phaser.Input.Keyboard.KeyCodes.SHIFT,
       interact: Phaser.Input.Keyboard.KeyCodes.E,
       usePotion: Phaser.Input.Keyboard.KeyCodes.Q,
+      repairArmor: Phaser.Input.Keyboard.KeyCodes.H,
       emergencyMelee: Phaser.Input.Keyboard.KeyCodes.V,
       restart: Phaser.Input.Keyboard.KeyCodes.R,
     }) as ControlKeys;
@@ -1830,6 +1867,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (Phaser.Input.Keyboard.JustDown(this.controls.usePotion)) this.startMedicalUse(time);
+    if (Phaser.Input.Keyboard.JustDown(this.controls.repairArmor)) this.startArmorRepair(time);
     if (Phaser.Input.Keyboard.JustDown(this.controls.restart)) this.startReload(time);
     if (Phaser.Input.Keyboard.JustDown(this.controls.emergencyMelee)) this.performMeleeAttack(time, this.loadout.weapon?.weaponStats ?? STARTER_WEAPON_STATS);
 
@@ -1868,7 +1906,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private startMedicalUse(time: number): void {
-    if (time < this.controlLockedUntil || time < this.rollingUntil || this.reloadAction || this.medicalAction) return;
+    if (time < this.controlLockedUntil || time < this.rollingUntil || this.reloadAction || this.medicalAction || this.repairAction) return;
     if (this.hp >= PLAYER_MAX_HP) {
       this.game.events.emit("hud:banner", "生命已满，无需使用医疗物资");
       return;
@@ -1884,6 +1922,36 @@ export class GameScene extends Phaser.Scene {
     this.player.setVelocity(0, 0);
     this.game.events.emit("hud:banner", `正在使用 ${selection.item.name}`);
     this.emitHudState();
+  }
+
+  private handleRepairItem(payload: LoadoutItemPayload): void {
+    if (this.lootPanelOpen) this.startArmorRepair(this.time.now, payload);
+  }
+
+  private startArmorRepair(time: number, selection?: LoadoutItemPayload): void {
+    if (this.runState !== "playing" || time < this.rollingUntil || time < this.controlLockedUntil
+      || this.reloadAction || this.medicalAction || this.repairAction) return;
+    const armor = this.loadout.armor;
+    if (!armor?.armorStats || armor.armorStats.currentDurability === armor.armorStats.maxDurability) {
+      this.showLoadoutMessage(armor ? "护甲耐久已满" : "请先穿戴护甲");
+      return;
+    }
+    for (const source of ["rig", "backpack"] as const) {
+      if (selection && source !== selection.source) continue;
+      const container = this.loadout[source];
+      const kit = container && listContainerItems(container).find((item) =>
+        item.repairStats && (!selection || item.id === selection.itemId));
+      if (!kit?.repairStats) continue;
+      this.closeLootPanel();
+      this.cancelChestSearch();
+      const duration = kit.repairStats.useTimeMs;
+      this.repairAction = { kit, source, armorId: armor.id, startedAt: time, completesAt: time + duration };
+      this.controlLockedUntil = time + duration;
+      this.player.setVelocity(0, 0);
+      this.emitHudState();
+      return;
+    }
+    this.showLoadoutMessage("行囊里没有可用的甲修");
   }
 
   private handlePointerAttack(pointer: Phaser.Input.Pointer): void {
@@ -1995,7 +2063,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private startReload(time: number): void {
-    if (this.reloadAction || this.medicalAction || time < this.rollingUntil) return;
+    if (this.reloadAction || this.medicalAction || this.repairAction || time < this.rollingUntil) return;
     if (this.selectedWeaponSlot !== 2) return;
     const weapon = this.loadout.rangedWeapon;
     const stats = weapon?.weaponStats;
@@ -2009,6 +2077,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateCombatAction(time: number): void {
+    const repair = this.repairAction;
+    if (repair && time >= repair.completesAt) {
+      this.repairAction = undefined;
+      const armor = this.loadout.armor;
+      const kit = repair.kit.repairStats;
+      if (armor?.id === repair.armorId && armor.armorStats && kit) {
+        const repaired = repairArmor(armor.armorStats, kit.restoreAmount, kit.maxDurabilityLoss);
+        const consumed = repaired && discardStoredItem(this.loadout, repair.kit.id, repair.source);
+        if (repaired && consumed && consumed.ok) {
+          this.loadout = { ...consumed.value.loadout, armor: { ...armor, armorStats: repaired } };
+          this.showLoadoutMessage(`护甲已修复 · ${repaired.currentDurability}/${repaired.maxDurability}`);
+        }
+      }
+      this.emitHudState();
+    }
     if (this.reloadAction && time >= this.reloadAction.completesAt) {
       const weapon = this.loadout.rangedWeapon;
       const stats = weapon?.weaponStats;
@@ -2042,9 +2125,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private cancelCombatAction(message?: string): void {
-    if (!this.reloadAction && !this.medicalAction) return;
+    if (!this.reloadAction && !this.medicalAction && !this.repairAction) return;
     this.reloadAction = undefined;
     this.medicalAction = undefined;
+    this.repairAction = undefined;
     this.controlLockedUntil = Math.min(this.controlLockedUntil, this.time.now);
     if (message) this.game.events.emit("hud:banner", message);
     this.emitHudState();
@@ -2206,6 +2290,13 @@ export class GameScene extends Phaser.Scene {
     this.cancelChestSearch();
     this.cancelCombatAction("受击，动作已中断");
     if (interruptedSearch) this.searchRequiresRelease = true;
+    const equipped = this.loadout.armor;
+    if (equipped?.armorStats) {
+      const hit = absorbArmorDamage(equipped.armorStats, amount);
+      amount = hit.healthDamage;
+      this.loadout = { ...this.loadout, armor: { ...equipped, armorStats: hit.armor } };
+      if (hit.absorbed > 0 && hit.armor.currentDurability === 0) this.showLoadoutMessage("护甲损坏 · 可使用甲修");
+    }
     this.hp = Math.max(0, this.hp - amount);
     this.invulnerableUntil = this.time.now + 350;
     const knockback = new Phaser.Math.Vector2(this.player.x - sourceX, this.player.y - sourceY).normalize().scale(110);
@@ -2501,6 +2592,7 @@ export class GameScene extends Phaser.Scene {
     const retainedItems = [
       ...(extraction.retained.weapon ? [extraction.retained.weapon] : []),
       ...(extraction.retained.rangedWeapon ? [extraction.retained.rangedWeapon] : []),
+      ...(extraction.retained.armor ? [extraction.retained.armor] : []),
       ...listContainerItems(extraction.retained.rig),
       ...(extraction.retained.backpack ? listContainerItems(extraction.retained.backpack) : []),
     ].filter((item) => item.value > 0);
@@ -2713,7 +2805,14 @@ export class GameScene extends Phaser.Scene {
       && Phaser.Math.Distance.Between(this.player.x, this.player.y, this.dropPackExitPortal!.x, this.dropPackExitPortal!.y) <= 125;
     const nearFullExit = Boolean(this.fullExitPortal?.active)
       && Phaser.Math.Distance.Between(this.player.x, this.player.y, this.fullExitPortal!.x, this.fullExitPortal!.y) <= 125;
-    const timedAction = this.reloadAction
+    const armor = this.loadout.armor?.armorStats;
+    const timedAction = this.repairAction
+      ? {
+          kind: "repair" as const,
+          label: `正在使用 · ${this.repairAction.kit.name}`,
+          progress: Phaser.Math.Clamp((this.time.now - this.repairAction.startedAt) / (this.repairAction.completesAt - this.repairAction.startedAt), 0, 1),
+        }
+      : this.reloadAction
       ? {
           kind: "reload" as const,
           label: `正在换弹 · ${this.loadout.rangedWeapon?.name ?? "远程武器"}`,
@@ -2749,6 +2848,7 @@ export class GameScene extends Phaser.Scene {
         { key: "4", label: "特殊药剂 · 未开放", kind: "medicine", selected: false },
       ],
       timedAction,
+      armor: armor && { current: armor.currentDurability, max: armor.maxDurability },
       rollReady: this.time.now >= this.rollReadyAt,
       interactionPrompt: timedAction
         ? `${timedAction.label} ${Math.round(timedAction.progress * 100)}%`

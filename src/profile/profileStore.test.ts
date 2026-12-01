@@ -3,6 +3,7 @@ import {
   ASSAULT_RIG,
   EXPEDITION_BACKPACK,
   createEmptyContainer,
+  autoPlaceItem,
   placeItem,
   settleExtraction,
   type ItemInstance,
@@ -22,6 +23,8 @@ import {
   commitRunStart,
   createDefaultProfile,
   commitWarehouseSale,
+  commitWarehouseArmorRepair,
+  commitWarehouseAmmoMerge,
   loadProfile,
   saveProfile,
   sellWarehouseItem,
@@ -49,6 +52,56 @@ class MemoryStorage implements StorageAdapter {
     this.values.delete(key);
   }
 }
+
+it("repairs a damaged prepared vest in place, with an atomic credit charge", () => {
+  const storage = new MemoryStorage();
+  const vest: ItemInstance = {
+    ...item("vest", 210), tags: ["armor"], icon: "armor",
+    armorStats: { tier: 3, currentDurability: 0, maxDurability: 90, damageReduction: 0.55 },
+  };
+  saveProfile(storage, { ...createDefaultProfile(), credits: 134, warehouse: [vest], preparedItemIds: [vest.id] });
+  expect(commitWarehouseArmorRepair(storage, vest.id)).toEqual({ ok: false, error: "insufficient_credits" });
+  expect(loadProfile(storage).profile.warehouse[0].armorStats?.currentDurability).toBe(0);
+  saveProfile(storage, { ...loadProfile(storage).profile, credits: 300 });
+  expect(commitWarehouseArmorRepair(storage, vest.id).ok).toBe(true);
+  expect(loadProfile(storage).profile).toMatchObject({
+    credits: 165, preparedItemIds: [vest.id],
+    warehouse: [{ id: vest.id, armorStats: { currentDurability: 75, maxDurability: 75 } }],
+  });
+});
+
+it("consolidates warehouse stacks without changing the quantity marked for deployment", () => {
+  const storage = new MemoryStorage();
+  const ammo = (id: string, quantity: number): ItemInstance => ({
+    ...item(id, 36), definitionId: "light_ammo", tags: ["ammo"], ammoType: "light", quantity, maxQuantity: 60,
+  });
+  saveProfile(storage, { ...createDefaultProfile(), credits: 100, warehouse: [ammo("one", 45), ammo("two", 20), ammo("deploy", 25)], preparedItemIds: ["deploy"] });
+  expect(commitWarehouseAmmoMerge(storage, "one").ok).toBe(true);
+  expect(commitMarketPurchase(storage, "light_ammo", "buy-more").ok).toBe(true);
+  const profile = loadProfile(storage).profile;
+  expect(profile.preparedItemIds).toEqual(["deploy"]);
+  expect(profile.warehouse.map((entry) => entry.quantity)).toEqual([60, 60, 25, 5]);
+});
+
+it("counts only the found rounds when a deployed stack brings back mixed ammunition", () => {
+  const carried: ItemInstance = {
+    ...item("carried", 60), tags: ["ammo"], definitionId: "light_ammo",
+    ammoType: "light", quantity: 30, maxQuantity: 60,
+  };
+  const rig = createEmptyContainer(ASSAULT_RIG, "rig");
+  const deployed = autoPlaceItem(rig, { ...carried, deployedAmmoValue: 30 });
+  if (!deployed.ok) throw new Error(deployed.error);
+  const merged = autoPlaceItem(deployed.value, { ...carried, id: "found", quantity: 15 });
+  if (!merged.ok) throw new Error(merged.error);
+  const profile = {
+    ...createDefaultProfile(),
+    activeRun: { id: "run", startedAt: 0, deployedItems: [carried] },
+  };
+  const extracted = applyExtraction(profile, settleExtraction({ rig: merged.value }, "normal"), 10, "run");
+  expect(extracted.totalExtractedValue).toBe(15);
+  expect(extracted.warehouse[0].quantity).toBe(45);
+  expect(extracted.warehouse[0].deployedAmmoValue).toBeUndefined();
+});
 
 function item(id: string, value: number, corruption = 0): ItemInstance {
   return {

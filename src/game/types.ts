@@ -1,4 +1,4 @@
-import type { AmmoType, ExtractionMode, ItemIcon, ItemRarity, ItemTag, LoadoutState, MedicalStats, WeaponStats } from "../domain/loadout";
+import type { AmmoType, ExtractionMode, ItemIcon, ItemInstance, ItemRarity, ItemTag, LoadoutState, MedicalStats, WeaponStats } from "../domain/loadout";
 
 export type TileValue = 0 | 1 | 2;
 export type DungeonRoomShape = "rectangular" | "chamfered" | "cross" | "cavern" | "arena";
@@ -67,6 +67,9 @@ export interface LootItem {
   maxQuantity?: number;
   ammoType?: AmmoType;
   medicalStats?: MedicalStats;
+  armorStats?: ItemInstance["armorStats"];
+  repairStats?: ItemInstance["repairStats"];
+  deployedAmmoValue?: number;
 }
 
 export interface MapChestMarker {
@@ -140,7 +143,8 @@ export interface HudState {
     selected: boolean;
     quantity?: number;
   }[];
-  timedAction?: { kind: "reload" | "heal"; label: string; progress: number };
+  armor?: { current: number; max: number };
+  timedAction?: { kind: "reload" | "heal" | "repair"; label: string; progress: number };
   rollReady: boolean;
   interactionPrompt: string;
   inventoryUsed: number;

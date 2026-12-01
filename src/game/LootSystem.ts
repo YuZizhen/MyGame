@@ -13,6 +13,7 @@ interface LootTemplate {
   rangedBase?: Omit<WeaponStats, "critChance">;
   ammoType?: AmmoType;
   medicalStats?: MedicalStats;
+  armorStats?: LootItem["armorStats"];
   forcedRarity?: LootRarity;
 }
 
@@ -31,7 +32,7 @@ const TEMPLATES: LootTemplate[] = [
   { id: "sealed_scroll", name: "封蜡卷筒", width: 1, height: 2, baseValue: 30, icon: "scroll", tags: ["tool", "valuable"] },
   { id: "warden_helm", name: "守卫头盔", width: 2, height: 1, baseValue: 36, icon: "helm", tags: ["armor", "valuable"] },
   { id: "breach_axe", name: "裂口战斧", width: 2, height: 1, baseValue: 38, icon: "axe", tags: ["weapon", "valuable"], weaponBase: { damage: 34, attackIntervalMs: 600 } },
-  { id: "oath_plate", name: "旧誓胸甲", width: 2, height: 2, baseValue: 58, icon: "armor", tags: ["armor", "valuable"] },
+  { id: "oath_plate", name: "旧誓胸甲", width: 2, height: 2, baseValue: 58, icon: "armor", tags: ["armor", "valuable"], armorStats: { tier: 2, currentDurability: 70, maxDurability: 70, damageReduction: 0.42 } },
   { id: "corrupt_tablet", name: "腐化石板", width: 2, height: 2, baseValue: 64, icon: "relic", tags: ["valuable"] },
 ];
 
@@ -117,6 +118,7 @@ export function generateChestLoot(chestId: string, type: ChestType, seed: number
       maxQuantity: template.ammoType ? 60 : undefined,
       ammoType: template.ammoType,
       medicalStats: template.medicalStats ? { ...template.medicalStats } : undefined,
+      armorStats: template.armorStats ? { ...template.armorStats } : undefined,
     });
   }
 

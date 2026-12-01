@@ -134,7 +134,8 @@ try {
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     const labels = hub.objects.filter((object) => typeof object.text === "string").map((object) => object.text);
-    return hub.view === "market" && labels.includes("购买补给") && labels.includes("制式手枪") && labels.includes("购买  -95");
+    return hub.view === "market" && ["枪械", "弹药", "护具", "医疗", "甲修", "制式手枪", "购买  -95"].every((text) => labels.includes(text))
+      && !labels.includes("出售物资");
   });
   await clickGamePoint(1_060, 451);
   await page.waitForFunction(() => {
@@ -847,10 +848,68 @@ try {
     await page.evaluate(() => !window.__ASHEN_GAME__.scene.isActive("HudScene")),
     "Returning to the hub left the run HUD active",
   );
+  await page.evaluate(() => {
+    const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
+    profile.credits = 500;
+    profile.warehouse = [{
+      id: "qa-armor", definitionId: "warden_armor", name: "守门重甲", width: 2, height: 3,
+      tags: ["armor"], value: 210, corruption: 0, icon: "armor",
+      armorStats: { tier: 3, currentDurability: 0, maxDurability: 90, damageReduction: 0.55 },
+    }];
+    localStorage.setItem("ashen-vault.profile", JSON.stringify(profile));
+  });
+  await page.keyboard.press("Digit2");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.warehouse[0]?.id === "qa-armor");
+  await clickGamePoint(1088, 504);
+  await page.waitForFunction(() => {
+    const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
+    return hub.profile.credits === 365 && hub.profile.warehouse[0]?.armorStats?.currentDurability === 75;
+  });
+  await clickGamePoint(1088, 645);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").confirmingSaleId === "qa-armor");
+  await clickGamePoint(1088, 645);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.warehouse.length === 0);
+  await page.keyboard.press("Digit3");
+  await clickGamePoint(560, 135);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").selectedSku === "scout_armor");
+  await clickGamePoint(823, 135);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").selectedSku === "patch_kit");
+  await clickGamePoint(1088, 450);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.warehouse.some((item) => item.repairStats));
+
+  await page.goto(`${BASE_URL}/?qa=chest`);
+  await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+  await page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    scene.loadout.armor = {
+      id: "vest", definitionId: "warden_armor", name: "守门重甲", width: 2, height: 3,
+      tags: ["armor"], value: 210, corruption: 0,
+      armorStats: { tier: 3, currentDurability: 0, maxDurability: 90, damageReduction: 0.55 },
+    };
+    scene.loadout.rig.pockets.find((pocket) => pocket.definition.id === "tactical_left").placements = [{
+      x: 0, y: 0, rotated: false,
+      item: {
+        id: "patch", definitionId: "patch_kit", name: "简易甲修", width: 1, height: 1,
+        tags: ["tool", "tactical"], value: 12, corruption: 0,
+        repairStats: { restoreAmount: 15, maxDurabilityLoss: 5, useTimeMs: 1400 },
+      },
+    }];
+  });
+  await page.keyboard.press("KeyH");
+  await page.waitForFunction(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return scene.repairAction && scene.loadout.armor.armorStats.currentDurability === 0;
+  });
+  await page.waitForFunction(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const armor = scene.loadout.armor.armorStats;
+    return !scene.repairAction && armor.currentDurability === 15 && armor.maxDurability === 85
+      && !scene.loadout.rig.pockets.some((pocket) => pocket.placements.some((entry) => entry.item.id === "patch"));
+  });
   assert(runtimeErrors.length === 0, `Browser runtime errors: ${runtimeErrors.join(" | ")}`);
 
   await context.close();
-  process.stdout.write("Browser regression: 12 scenarios passed\n");
+  process.stdout.write("Browser regression: passed (including market categories, warehouse sale and repair, and raid armor repair)\n");
 } finally {
   try {
     if (browser) await browser.close();

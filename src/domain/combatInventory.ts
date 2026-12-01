@@ -56,7 +56,11 @@ export function consumeAmmo(loadout: LoadoutState, ammoType: AmmoType, requested
       const used = Math.min(remaining, available);
       const updated = updateItem(currentContainer, itemId, (existing) => {
         const quantity = (existing.quantity ?? 0) - used;
-        return quantity > 0 ? { ...existing, quantity } : undefined;
+        return quantity > 0 ? {
+          ...existing, quantity,
+          corruption: existing.corruption * quantity / available,
+          deployedAmmoValue: existing.deployedAmmoValue === undefined ? undefined : existing.deployedAmmoValue * quantity / available,
+        } : undefined;
       });
       next = { ...next, [source]: updated };
       remaining -= used;

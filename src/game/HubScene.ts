@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { quoteWorkshopRepair } from "../domain/armor";
 import { itemCurrentValue, weaponDamagePerSecond, type ItemInstance, type ItemRarity } from "../domain/loadout";
 import {
   MARKET_CATALOG,
@@ -6,6 +7,8 @@ import {
   commitPreparedToggle,
   commitRunLoss,
   commitRunStart,
+  commitWarehouseArmorRepair,
+  commitWarehouseAmmoMerge,
   commitWarehouseSale,
   createDefaultProfile,
   loadProfile,
@@ -17,6 +20,13 @@ import {
 import { describeItem } from "./itemPresentation";
 
 type HubView = "home" | "warehouse" | "market";
+const MARKET_CATEGORIES = [
+  { label: "枪械", matches: (item: MarketCatalogItem["item"]) => item.weaponStats?.kind === "ranged" },
+  { label: "弹药", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("ammo") },
+  { label: "护具", matches: (item: MarketCatalogItem["item"]) => Boolean(item.armorStats) },
+  { label: "医疗", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("medicine") },
+  { label: "甲修", matches: (item: MarketCatalogItem["item"]) => Boolean(item.repairStats) },
+] as const;
 
 const FONT = "Microsoft YaHei, PingFang SC, sans-serif";
 const MONO = "Consolas, Microsoft YaHei, monospace";
@@ -29,7 +39,8 @@ export class HubScene extends Phaser.Scene {
   private view: HubView = "home";
   private selectedItemId?: string;
   private selectedSku: MarketCatalogItem["sku"] = MARKET_CATALOG[0].sku;
-  private marketMode: "buy" | "sell" = "buy";
+  private marketCategory = 0;
+  private warehousePage = 0;
   private confirmingSaleId?: string;
   private notice = "";
 
@@ -184,7 +195,7 @@ export class HubScene extends Phaser.Scene {
     this.createButton(620, 602, 238, 48, "进入探索   Enter", "primary", () => this.startExploration());
     if (this.notice) this.addText(268, 648, this.notice, { fontSize: "11px", color: "#d6a35c", wordWrap: { width: 330 } });
 
-    const warehouseValue = this.profile.warehouse.reduce((total, item) => total + item.value, 0);
+    const warehouseValue = this.profile.warehouse.reduce((total, item) => total + itemCurrentValue(item), 0);
     this.addText(946, 50, "铁誓猎人", { fontSize: "20px", fontStyle: "bold", color: "#e3e8e9" });
     this.addText(946, 80, "近战探索者 · 基础配置", { fontSize: "12px", color: "#7f8c91" });
     this.drawHunterEmblem(1183, 73);
@@ -240,7 +251,7 @@ export class HubScene extends Phaser.Scene {
   private drawWarehouse(): void {
     this.drawPanel(224, 24, 680, 672);
     this.drawPanel(920, 24, 336, 672);
-    const totalValue = this.profile.warehouse.reduce((total, item) => total + item.value, 0);
+    const totalValue = this.profile.warehouse.reduce((total, item) => total + itemCurrentValue(item), 0);
     this.addText(248, 48, "仓库", { fontSize: "24px", fontStyle: "bold", color: "#e3e8e9" });
     this.addText(248, 83, `${this.profile.warehouse.length} 件物品 · 已整备 ${this.profile.preparedItemIds.length} 件 · 总估值 ${totalValue.toLocaleString("zh-CN")}`, {
       fontSize: "13px", color: "#849196",
@@ -254,15 +265,21 @@ export class HubScene extends Phaser.Scene {
       return;
     }
 
-    const items = [...this.profile.warehouse].sort((first, second) => second.value - first.value).slice(0, 21);
+    const pageSize = 21;
+    const lastPage = Math.ceil(this.profile.warehouse.length / pageSize) - 1;
+    this.warehousePage = Math.min(this.warehousePage, lastPage);
+    const start = this.warehousePage * pageSize;
+    const items = [...this.profile.warehouse].sort((first, second) => itemCurrentValue(second) - itemCurrentValue(first)).slice(start, start + pageSize);
     if (!this.selectedItemId || !items.some((item) => item.id === this.selectedItemId)) this.selectedItemId = items[0].id;
     items.forEach((item, index) => {
       const column = index % 3;
       const row = Math.floor(index / 3);
       this.drawWarehouseCard(item, 246 + column * 216, 122 + row * 72, 204, 62, item.id === this.selectedItemId);
     });
-    if (this.profile.warehouse.length > 21) {
-      this.addText(248, 654, `另有 ${this.profile.warehouse.length - 21} 件 · 后续加入分页与筛选`, { fontSize: "11px", color: "#6f7c81" });
+    if (lastPage > 0) {
+      this.createButton(246, 645, 100, 30, "上一页", "secondary", () => { this.warehousePage--; this.render(); }, this.warehousePage > 0);
+      this.createButton(784, 645, 100, 30, "下一页", "secondary", () => { this.warehousePage++; this.render(); }, this.warehousePage < lastPage);
+      this.addText(565, 660, `${this.warehousePage + 1} / ${lastPage + 1}`, { fontFamily: MONO, fontSize: "13px", color: "#9facb0" }).setOrigin(0.5);
     }
     this.drawItemDetail(this.profile.warehouse.find((item) => item.id === this.selectedItemId));
   }
@@ -271,39 +288,21 @@ export class HubScene extends Phaser.Scene {
     this.drawPanel(224, 24, 680, 672);
     this.drawPanel(920, 24, 336, 672);
     this.addText(248, 48, "灰市交易行", { fontSize: "24px", fontStyle: "bold", color: "#e3e8e9" });
-    this.addText(248, 83, this.marketMode === "buy" ? "购买武器、60 发整组弹药与医疗补给" : "NPC 收购 · 装备/赤红 35% · 补给 45% · 贵重品 55%", {
-      fontSize: "12px", color: "#849196",
-    });
     this.addText(878, 54, `余额 ${this.profile.credits.toLocaleString("zh-CN")}`, {
       fontFamily: MONO, fontSize: "16px", fontStyle: "bold", color: "#e4b45e",
     }).setOrigin(1, 0);
-    this.createButton(246, 116, 150, 38, "购买补给", this.marketMode === "buy" ? "primary" : "secondary", () => {
-      this.marketMode = "buy";
-      this.notice = "";
-      this.render();
+    MARKET_CATEGORIES.forEach((category, index) => {
+      this.createButton(246 + index * 129, 116, 122, 38, category.label, index === this.marketCategory ? "primary" : "secondary", () => {
+        this.marketCategory = index;
+        this.notice = "";
+        this.render();
+      });
     });
-    this.createButton(408, 116, 150, 38, "出售物资", this.marketMode === "sell" ? "primary" : "secondary", () => {
-      this.marketMode = "sell";
-      this.notice = "";
-      this.render();
-    });
-
-    if (this.marketMode === "buy") {
-      MARKET_CATALOG.forEach((product, index) => this.drawCatalogRow(product, 246, 176 + index * 58, 638, 50, product.sku === this.selectedSku));
-      this.drawPurchaseDetail(MARKET_CATALOG.find((product) => product.sku === this.selectedSku));
-      return;
-    }
-
-    const items = [...this.profile.warehouse].sort((first, second) => warehouseSaleValue(second) - warehouseSaleValue(first)).slice(0, 9);
-    if (items.length === 0) {
-      this.addText(565, 330, "没有可出售的仓库物资", { fontSize: "20px", color: "#96a3a7" }).setOrigin(0.5);
-      this.addText(565, 370, "先进入地穴并带回战利品。", { fontSize: "13px", color: "#6f7c81" }).setOrigin(0.5);
-      this.drawEmptyDetail("交易详情");
-      return;
-    }
-    if (!this.selectedItemId || !items.some((item) => item.id === this.selectedItemId)) this.selectedItemId = items[0].id;
-    items.forEach((item, index) => this.drawMarketRow(item, 246, 176 + index * 52, 638, 44, item.id === this.selectedItemId));
-    this.drawTradeDetail(this.profile.warehouse.find((item) => item.id === this.selectedItemId));
+    const products = MARKET_CATALOG.filter((product) => MARKET_CATEGORIES[this.marketCategory].matches(product.item));
+    const selected = products.find((product) => product.sku === this.selectedSku) ?? products[0];
+    if (selected) this.selectedSku = selected.sku;
+    products.forEach((product, index) => this.drawCatalogRow(product, 246, 176 + index * 58, 638, 50, product === selected));
+    this.drawPurchaseDetail(selected);
   }
 
   private drawWarehouseCard(item: ItemInstance, x: number, y: number, width: number, height: number, selected: boolean): void {
@@ -344,27 +343,6 @@ export class HubScene extends Phaser.Scene {
     this.addText(x + width - 18, y + 15, `${product.price} 币`, { fontFamily: MONO, fontSize: "14px", fontStyle: "bold", color: "#e4b45e" }).setOrigin(1, 0);
   }
 
-  private drawMarketRow(item: ItemInstance, x: number, y: number, width: number, height: number, selected: boolean): void {
-    const row = this.add.rectangle(x, y, width, height, selected ? 0x1b292f : 0x10181c, 1)
-      .setOrigin(0).setStrokeStyle(1, selected ? 0x8f7652 : 0x273138, 0.9)
-      .setDepth(4).setInteractive({ useHandCursor: true });
-    row.on(Phaser.Input.Events.POINTER_OVER, () => row.setFillStyle(0x1a2429, 1));
-    row.on(Phaser.Input.Events.POINTER_OUT, () => row.setFillStyle(selected ? 0x1b292f : 0x10181c, 1));
-    row.on(Phaser.Input.Events.POINTER_DOWN, () => {
-      this.selectedItemId = item.id;
-      this.confirmingSaleId = undefined;
-      this.notice = "";
-      this.render();
-    });
-    this.objects.push(row);
-    this.addText(x + 18, y + 12, item.name, { fontSize: "13px", fontStyle: "bold", color: "#e0e6e7" });
-    this.addText(x + 330, y + 13, `${item.width}×${item.height}`, { fontFamily: MONO, fontSize: "12px", color: "#8f9ca0" });
-    this.addText(x + 420, y + 13, `估值 ${itemCurrentValue(item)}`, { fontFamily: MONO, fontSize: "12px", color: "#8f9ca0" });
-    this.addText(x + width - 18, y + 11, `收购 ${warehouseSaleValue(item)}`, {
-      fontFamily: MONO, fontSize: "14px", fontStyle: "bold", color: "#d6a35c",
-    }).setOrigin(1, 0);
-  }
-
   private drawItemDetail(item: ItemInstance | undefined): void {
     this.addText(946, 50, "物品详情", { fontSize: "18px", fontStyle: "bold", color: "#e3e8e9" });
     if (!item) {
@@ -397,14 +375,36 @@ export class HubScene extends Phaser.Scene {
     }
     const prepared = this.profile.preparedItemIds.includes(item.id);
     this.createButton(946, 574, 284, 40, prepared ? "取消整备" : "加入下次探索", prepared ? "danger" : "primary", () => this.handlePreparedToggle(item));
-    this.createButton(946, 626, 142, 36, "前往交易行", "secondary", () => this.openView("market"));
+    const saleValue = warehouseSaleValue(item);
+    const confirming = this.confirmingSaleId === item.id;
+    this.createButton(946, 626, 284, 36, `${confirming ? "确认出售" : "出售"}  +${saleValue}`,
+      confirming ? "danger" : "secondary", () => this.handleSale(item), saleValue > 0);
+    if (item.armorStats) {
+      const quote = quoteWorkshopRepair(item.armorStats);
+      const label = quote ? `维修至 ${quote.armor.currentDurability}/${quote.armor.maxDurability} · -${quote.price} 币` : "护甲耐久已满";
+      this.createButton(946, 485, 284, 38, label, "secondary", () => this.handleArmorRepair(item),
+        Boolean(quote && this.profile.credits >= quote.price));
+    } else if (item.ammoType && item.quantity !== undefined && item.quantity < 60) {
+      this.createButton(946, 485, 284, 38, "合并同类弹药", "secondary", () => {
+        this.confirmingSaleId = undefined;
+        const result = commitWarehouseAmmoMerge(window.localStorage, item.id);
+        if (result.ok) {
+          this.profile = result.profile;
+          this.profileStatus = result.loadStatus;
+          this.notice = `已合并至 ${result.item?.quantity}/60 发。`;
+        } else {
+          this.notice = result.error === "invalid_selection" ? "没有整备状态相同的可合并弹药。" : "弹药合并未完成。";
+        }
+        this.render();
+      });
+    }
     if (this.notice) this.addText(946, 540, this.notice, { fontSize: "11px", color: "#d6a35c", wordWrap: { width: 284 } });
   }
 
   private handlePreparedToggle(item: ItemInstance): void {
     const result = commitPreparedToggle(window.localStorage, item.id);
     if (!result.ok) {
-      this.notice = result.error === "invalid_selection" ? "近战槽与远程槽各只能整备一把同类型武器。" : "整备失败，仓库或存档状态已经改变。";
+      this.notice = result.error === "invalid_selection" ? "近战、远程和护甲各只能整备一件。" : "整备失败，仓库或存档状态已经改变。";
       this.reloadProfile();
       this.render();
       return;
@@ -449,38 +449,19 @@ export class HubScene extends Phaser.Scene {
     this.render();
   }
 
-  private drawTradeDetail(item: ItemInstance | undefined): void {
-    this.addText(946, 50, "收购详情", { fontSize: "18px", fontStyle: "bold", color: "#e3e8e9" });
-    if (!item) {
-      this.drawEmptyDetail("请选择出售物品");
-      return;
+
+  private handleArmorRepair(item: ItemInstance): void {
+    this.confirmingSaleId = undefined;
+    const result = commitWarehouseArmorRepair(window.localStorage, item.id);
+    if (result.ok) {
+      this.profile = result.profile;
+      this.profileStatus = result.loadStatus;
+      this.notice = `已维修 ${item.name}`;
+    } else {
+      this.reloadProfile();
+      this.notice = result.error === "insufficient_credits" ? "灰烬币不足。" : "当前无法维修这件护甲。";
     }
-    const presentation = describeItem(item);
-    this.drawItemIcon(item, 990, 126, 0.88);
-    this.addText(1040, 94, item.name, { fontSize: "17px", fontStyle: "bold", color: "#e3e8e9" });
-    this.addText(1040, 124, `${presentation.rarityLabel} · ${presentation.category}`, {
-      fontSize: "12px", color: this.rarityTextColor(item.rarity),
-    });
-    this.drawStatRow(946, 192, "物品估值", itemCurrentValue(item).toLocaleString("zh-CN"));
-    this.drawStatRow(946, 228, "灰市收购价", warehouseSaleValue(item).toLocaleString("zh-CN"), "#e4b45e");
-    this.drawStatRow(946, 264, "出售后余额", (this.profile.credits + warehouseSaleValue(item)).toLocaleString("zh-CN"), "#e4b45e");
-    this.graphics.lineStyle(1, 0x273138, 0.9).lineBetween(946, 312, 1230, 312);
-    this.addText(946, 334, "出售会永久移除该物品。\n装备与赤红货物同样需要确认。", {
-      fontSize: "12px", color: "#8f9ca0", lineSpacing: 8,
-    });
-    const confirming = this.confirmingSaleId === item.id;
-    const enabled = this.profileStatus !== "unavailable" && this.profileStatus !== "unsupported";
-    this.createButton(
-      946,
-      430,
-      284,
-      42,
-      confirming ? `确认出售  +${warehouseSaleValue(item)}` : `出售物品  +${warehouseSaleValue(item)}`,
-      confirming ? "danger" : "secondary",
-      () => this.handleSale(item),
-      enabled,
-    );
-    if (this.notice) this.addText(946, 490, this.notice, { fontSize: "12px", color: "#d6a35c", wordWrap: { width: 284 } });
+    this.render();
   }
 
   private handleSale(item: ItemInstance): void {

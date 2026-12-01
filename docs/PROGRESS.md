@@ -1,6 +1,6 @@
 # Development Progress
 
-Last updated: 2026-11-24
+Last updated: 2026-12-02
 
 ## Current branch
 
@@ -66,6 +66,9 @@ Evolve the current PvE prototype into a maintainable extraction-game foundation 
 - [x] Added fixed combat slots: `1` melee, `2` ranged, `3` medkit, and reserved `4` special potion, rendered as a compact bottom bar.
 - [x] Added a permanent right-bottom drop-pack exit that works before the Boss and a separate Boss-gated full-extraction portal.
 - [x] Split the loadout domain into independent melee/ranged weapon slots, including same-kind replacement, preparation validation, persistence, and extraction settlement.
+- [x] Categorized market purchases and moved confirmed sales into the warehouse.
+- [x] Added armor durability, damage absorption, timed repair kits, and paid warehouse repair.
+- [x] Added matching-ammo consolidation, including warehouse actions and partial drag merges.
 - [x] Added catalog purchasing, warehouse preparation, an atomic active-run ledger, deployment loss, and successful extraction return without duplicated value.
 - [x] Paused physics, scene time, tweens, player input, enemies, and active searches while the Esc menu is open.
 - [x] Added live loadout-corruption tracking to the combat HUD and pause overview with threshold-aware coloring.
@@ -107,12 +110,12 @@ Evolve the current PvE prototype into a maintainable extraction-game foundation 
 ## Known risks
 
 - `GameScene.ts` and `HudScene.ts` are oversized and should not absorb more domain logic.
-- Armor is intentionally still cargo-only; adding defense requires a separate balance pass.
+- Wearable armor now has three tiers. Legacy armor collectibles without defensive stats remain tradeable.
 - The new GitHub Actions workflow has been checked locally but its first remote run has not yet been observed.
 - The production bundle still reports a Phaser-driven chunk-size warning.
 - Enemy obstacle avoidance is lightweight steering rather than full pathfinding; future dense or concave obstacle layouts require A* or a flow field.
 - Lava is currently a clearly non-walkable boundary material, not a damage floor.
-- The “交易行” is intentionally an offline NPC buyback market; real player listings require accounts, a trusted backend, and server-side validation.
+- The offline trader sells categorized supplies. Warehouse details handle buyback, repairs, and ammo consolidation.
 - The special-potion slot is intentionally reserved and has no item category or use effect yet.
 - Extraction points are fixed and learnable, but the early drop-pack room is not yet visually distinguished with unique environmental art beyond its orange portal.
 
@@ -168,6 +171,7 @@ Evolve the current PvE prototype into a maintainable extraction-game foundation 
 | 2026-11-24 | Physical supplies and deployment economy | `npm run check` | Passed; 81 tests, strict TypeScript, profile v3 migration, atomic purchases/deployment/loss/return, and production build |
 | 2026-11-24 | Fixed dungeon and combat quick slots | `npm run test:e2e` | Passed; 12 Chromium scenarios cover shop purchase, preparation, 60-round ammo, timed reload/heal, `1–4` selection, loot, Boss, and both extraction modes |
 | 2026-11-24 | Split extraction routes and fixed weapon slots | `npm run check` + `npm run test:e2e` | Passed; dual-weapon retention/replacement, bottom four-slot bar, Boss-alive drop-pack exit, and Boss-gated full extraction verified |
+| 2026-12-02 | Armor, repairs, and trader categories | `npm run check` + `npm run test:e2e` | Passed; 89 unit tests, production build, and browser coverage for market categories, warehouse sale and paid repair, timed raid repair, and existing scenarios |
 
 ## Commits
 

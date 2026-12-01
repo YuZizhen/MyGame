@@ -12,7 +12,7 @@ export type ContainerKind = "rig" | "backpack" | "chest";
 export type StoredContainerSlot = "rig" | "backpack";
 export type ExtractionMode = "normal" | "drop_pack";
 export type ItemRarity = "common" | "magic" | "rare" | "red";
-export type ItemIcon = "gem" | "pouch" | "ring" | "blade" | "scroll" | "helm" | "axe" | "armor" | "relic" | "pistol" | "rifle" | "ammo" | "medkit";
+export type ItemIcon = "gem" | "pouch" | "ring" | "blade" | "scroll" | "helm" | "axe" | "armor" | "repair" | "relic" | "pistol" | "rifle" | "ammo" | "medkit";
 export type WeaponKind = "melee" | "ranged";
 export type AmmoType = "light" | "rifle";
 
@@ -33,6 +33,19 @@ export interface MedicalStats {
   useTimeMs: number;
 }
 
+export interface ArmorStats {
+  tier: 1 | 2 | 3;
+  currentDurability: number;
+  maxDurability: number;
+  damageReduction: number;
+}
+
+export interface RepairStats {
+  restoreAmount: number;
+  maxDurabilityLoss: number;
+  useTimeMs: number;
+}
+
 export interface ItemInstance {
   id: string;
   definitionId: string;
@@ -49,6 +62,10 @@ export interface ItemInstance {
   maxQuantity?: number;
   ammoType?: AmmoType;
   medicalStats?: MedicalStats;
+  armorStats?: ArmorStats;
+  repairStats?: RepairStats;
+  /** The carried-in share of this stack's value for the current run only. */
+  deployedAmmoValue?: number;
 }
 
 export interface PocketDefinition {
@@ -92,6 +109,7 @@ export interface ContainerState {
 export interface LoadoutState {
   weapon?: ItemInstance;
   rangedWeapon?: ItemInstance;
+  armor?: ItemInstance;
   rig: ContainerState;
   backpack?: ContainerState;
 }
@@ -331,14 +349,36 @@ export function autoPlaceItem(
   if (container.kind === "rig" && item.tags.includes("red_cargo")) {
     return { ok: false, error: "item_not_accepted" };
   }
+  let targetContainer = container;
+  let targetItem = item;
+  if (listContainerItems(container).some((existing) => existing.id === item.id)) {
+    return { ok: false, error: "duplicate_item" };
+  }
+  if (item.tags.includes("ammo") && item.quantity !== undefined && item.maxQuantity === 60) {
+    let remainder: ItemInstance | undefined = item;
+    targetContainer = {
+      ...container,
+      pockets: container.pockets.map((pocket) => ({
+        ...pocket,
+        placements: pocket.placements.map((placement) => {
+          const merged = remainder && mergeAmmoStacks(placement.item, remainder);
+          if (!merged) return placement;
+          remainder = merged.remainder;
+          return { ...placement, item: merged.stack };
+        }),
+      })),
+    };
+    if (!remainder) return { ok: true, value: targetContainer };
+    targetItem = remainder;
+  }
   let lastError: LoadoutError = "item_outside_pocket";
-  for (const pocket of container.pockets) {
-    const orientations = allowRotation && item.width !== item.height ? [false, true] : [false];
+  for (const pocket of targetContainer.pockets) {
+    const orientations = allowRotation && targetItem.width !== targetItem.height ? [false, true] : [false];
     for (const rotated of orientations) {
-      const size = rotatedSize(item, rotated);
+      const size = rotatedSize(targetItem, rotated);
       for (let y = 0; y <= pocket.definition.height - size.height; y += 1) {
         for (let x = 0; x <= pocket.definition.width - size.width; x += 1) {
-          const result = placeItem(container, pocket.definition.id, item, x, y, rotated);
+          const result = placeItem(targetContainer, pocket.definition.id, targetItem, x, y, rotated);
           if (result.ok) return result;
           lastError = result.error;
         }
@@ -346,6 +386,34 @@ export function autoPlaceItem(
     }
   }
   return { ok: false, error: lastError };
+}
+
+export function mergeAmmoStacks(stack: ItemInstance, incoming: ItemInstance): {
+  stack: ItemInstance;
+  remainder?: ItemInstance;
+} | undefined {
+  if (stack.id === incoming.id || !stack.tags.includes("ammo") || !incoming.tags.includes("ammo")
+    || !stack.ammoType || stack.ammoType !== incoming.ammoType || stack.definitionId !== incoming.definitionId
+    || stack.maxQuantity !== 60 || incoming.maxQuantity !== 60
+    || !stack.quantity || stack.quantity >= 60 || !incoming.quantity || incoming.quantity > 60) return undefined;
+  const moved = Math.min(60 - stack.quantity, incoming.quantity);
+  const quantity = stack.quantity + moved;
+  const corruption = incoming.corruption * moved / incoming.quantity;
+  const tracksDeployment = stack.deployedAmmoValue !== undefined || incoming.deployedAmmoValue !== undefined;
+  const deployedValue = (incoming.deployedAmmoValue ?? 0) * moved / incoming.quantity;
+  return {
+    stack: {
+      ...stack,
+      quantity,
+      value: (stack.value * stack.quantity + incoming.value * moved) / quantity,
+      corruption: stack.corruption + corruption,
+      deployedAmmoValue: tracksDeployment ? (stack.deployedAmmoValue ?? 0) + deployedValue : undefined,
+    },
+    remainder: moved < incoming.quantity
+      ? { ...incoming, quantity: incoming.quantity - moved, corruption: incoming.corruption - corruption,
+          deployedAmmoValue: tracksDeployment ? (incoming.deployedAmmoValue ?? 0) - deployedValue : undefined }
+      : undefined,
+  };
 }
 
 export function removeItem(
@@ -385,6 +453,7 @@ export function validateLoadout(loadout: LoadoutState): LoadoutResult<LoadoutSta
   const ids = [
     ...(loadout.weapon ? [loadout.weapon.id] : []),
     ...(loadout.rangedWeapon ? [loadout.rangedWeapon.id] : []),
+    ...(loadout.armor ? [loadout.armor.id] : []),
     ...listContainerItems(loadout.rig).map((item) => item.id),
     ...(loadout.backpack ? listContainerItems(loadout.backpack).map((item) => item.id) : []),
   ];
@@ -445,6 +514,30 @@ export function moveStoredItemToPosition(
     return { ok: true, value: loadout };
   }
   const placementTarget = source === target ? removed.value.container : targetContainer;
+  const pocket = placementTarget.pockets.find((entry) => entry.definition.id === pocketId);
+  const stack = pocket?.placements.find((entry) => {
+    const size = rotatedSize(entry.item, entry.rotated);
+    return x >= entry.x && x < entry.x + size.width && y >= entry.y && y < entry.y + size.height;
+  });
+  const merged = stack && mergeAmmoStacks(stack.item, removed.value.item);
+  if (merged && stack) {
+    const updatedTarget: ContainerState = {
+      ...placementTarget,
+      pockets: placementTarget.pockets.map((entry) => entry === pocket
+        ? { ...entry, placements: entry.placements.map((placement) =>
+          placement === stack ? { ...placement, item: merged.stack } : placement) }
+        : entry),
+    };
+    const updatedSource = source === target ? updatedTarget : removed.value.container;
+    const remainder = merged.remainder
+      ? placeItem(updatedSource, removed.value.pocketId, merged.remainder,
+        removed.value.placement.x, removed.value.placement.y, removed.value.placement.rotated)
+      : { ok: true as const, value: updatedSource };
+    if (!remainder.ok) return remainder;
+    return validateLoadout(source === target
+      ? { ...loadout, [source]: remainder.value }
+      : { ...loadout, [source]: remainder.value, [target]: updatedTarget });
+  }
   const placed = placeItem(
     placementTarget,
     pocketId,
@@ -576,6 +669,7 @@ export function loadoutCorruption(loadout: LoadoutState): number {
   const items = [
     ...(loadout.weapon ? [loadout.weapon] : []),
     ...(loadout.rangedWeapon ? [loadout.rangedWeapon] : []),
+    ...(loadout.armor ? [loadout.armor] : []),
     ...listContainerItems(loadout.rig),
     ...(loadout.backpack ? listContainerItems(loadout.backpack) : []),
   ];
@@ -588,6 +682,8 @@ function snapshotItem(item: ItemInstance): ItemInstance {
     tags: [...item.tags],
     weaponStats: item.weaponStats ? { ...item.weaponStats } : undefined,
     medicalStats: item.medicalStats ? { ...item.medicalStats } : undefined,
+    armorStats: item.armorStats ? { ...item.armorStats } : undefined,
+    repairStats: item.repairStats ? { ...item.repairStats } : undefined,
   };
 }
 
@@ -612,6 +708,7 @@ export function settleExtraction(loadout: LoadoutState, mode: ExtractionMode): E
   const rigItemIds = listContainerItems(loadout.rig).map((item) => item.id);
   const weaponItemIds = loadout.weapon ? [loadout.weapon.id] : [];
   const rangedWeaponItemIds = loadout.rangedWeapon ? [loadout.rangedWeapon.id] : [];
+  const armorIds = loadout.armor ? [loadout.armor.id] : [];
   const backpackItemIds = loadout.backpack
     ? listContainerItems(loadout.backpack).map((item) => item.id)
     : [];
@@ -621,13 +718,14 @@ export function settleExtraction(loadout: LoadoutState, mode: ExtractionMode): E
     const retained: LoadoutState = {
       weapon: loadout.weapon ? snapshotItem(loadout.weapon) : undefined,
       rangedWeapon: loadout.rangedWeapon ? snapshotItem(loadout.rangedWeapon) : undefined,
+      armor: loadout.armor ? snapshotItem(loadout.armor) : undefined,
       rig: snapshotContainer(loadout.rig),
       backpack: loadout.backpack ? snapshotContainer(loadout.backpack) : undefined,
     };
     return {
       mode,
       retained,
-      retainedItemIds: [...weaponItemIds, ...rangedWeaponItemIds, ...rigItemIds, ...backpackItemIds],
+      retainedItemIds: [...weaponItemIds, ...rangedWeaponItemIds, ...armorIds, ...rigItemIds, ...backpackItemIds],
       droppedItemIds: [],
       corruptionBefore,
       corruptionAfter: corruptionBefore,
@@ -637,13 +735,14 @@ export function settleExtraction(loadout: LoadoutState, mode: ExtractionMode): E
   const retained: LoadoutState = {
     weapon: loadout.weapon ? snapshotItem(loadout.weapon) : undefined,
     rangedWeapon: loadout.rangedWeapon ? snapshotItem(loadout.rangedWeapon) : undefined,
+    armor: loadout.armor ? snapshotItem(loadout.armor) : undefined,
     rig: snapshotContainer(loadout.rig),
   };
   return {
     mode,
     retained,
     droppedBackpack: loadout.backpack ? snapshotContainer(loadout.backpack) : undefined,
-    retainedItemIds: [...weaponItemIds, ...rangedWeaponItemIds, ...rigItemIds],
+    retainedItemIds: [...weaponItemIds, ...rangedWeaponItemIds, ...armorIds, ...rigItemIds],
     droppedItemIds: backpackItemIds,
     corruptionBefore,
     corruptionAfter: loadoutCorruption(retained),

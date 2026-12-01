@@ -9,6 +9,8 @@ export interface PresentableItem {
   quantity?: number;
   maxQuantity?: number;
   medicalStats?: ItemInstance["medicalStats"];
+  armorStats?: ItemInstance["armorStats"];
+  repairStats?: ItemInstance["repairStats"];
 }
 
 export interface ItemPresentation {
@@ -150,6 +152,24 @@ export function describeItem(item: PresentableItem): ItemPresentation {
       rarityLabel,
       purpose: ranged ? "装备后可远程射击；需要对应弹药并花费时间换弹。" : "可装备到主武器位，保留应急短刃作为备用。",
       flavor: FLAVOR_BY_DEFINITION[definitionId] ?? (ranged ? "需要弹药驱动的远程武器。" : "可在地穴中使用的近战武器。"),
+    };
+  }
+  if (item.armorStats) {
+    const armor = item.armorStats;
+    return {
+      category: `${armor.tier} 级护甲`,
+      rarityLabel,
+      purpose: `耐久 ${armor.currentDurability}/${armor.maxDurability}。穿戴后最多抵挡 ${Math.round(armor.damageReduction * 100)}% 的伤害，每抵挡 1 点消耗 1 点耐久。耐久归零后失效。`,
+      flavor: FLAVOR_BY_DEFINITION[definitionId] ?? "可在仓库或使用甲修恢复耐久。",
+    };
+  }
+  if (item.repairStats) {
+    const kit = item.repairStats;
+    return {
+      category: "护甲维修",
+      rarityLabel,
+      purpose: `使用需 ${kit.useTimeMs / 1000} 秒，最多恢复 ${kit.restoreAmount} 点耐久并降低至多 ${kit.maxDurabilityLoss} 点上限。按 H 或在行囊中使用。`,
+      flavor: "受击会中断维修。",
     };
   }
   if (has(tags, "armor")) {
