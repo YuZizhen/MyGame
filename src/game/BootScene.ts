@@ -1,8 +1,9 @@
 import Phaser from "phaser";
-import actorsUrl from "../assets/vault-art/actors.png";
+import actorsUrl from "../assets/vault-art/actors-v2.png";
 import entranceUrl from "../assets/vault-art/entrance.jpg";
-import gatekeeperUrl from "../assets/vault-art/gatekeeper.png";
-import materialsUrl from "../assets/vault-art/materials.jpg";
+import gatekeeperUrl from "../assets/vault-art/gatekeeper-v2.png";
+import materialsUrl from "../assets/vault-art/materials-v2.jpg";
+import sceneryUrl from "../assets/vault-art/scenery-v2.png";
 import { VAULT_ART } from "./VaultArtwork";
 
 export class BootScene extends Phaser.Scene {
@@ -14,6 +15,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image(VAULT_ART.actors, actorsUrl);
     this.load.image(VAULT_ART.gatekeeper, gatekeeperUrl);
     this.load.image(VAULT_ART.materials, materialsUrl);
+    this.load.image(VAULT_ART.scenery, sceneryUrl);
     this.load.image(VAULT_ART.entrance, entranceUrl);
   }
 

@@ -5,6 +5,7 @@ export const VAULT_ART = {
   actors: "vault-actor-art",
   gatekeeper: "vault-gatekeeper-art",
   materials: "vault-material-art",
+  scenery: "vault-scenery-art",
   entrance: "vault-entrance-art",
 } as const;
 
@@ -15,29 +16,44 @@ const ACTOR_FRAMES = [
   { key: "brute", width: 80, height: 78, column: 1, row: 1 },
 ] as const;
 
+export const SCENERY_TEXTURES = {
+  pier: "vault-stone-pier",
+  lantern: "vault-lantern-plinth",
+  rubble: "vault-broken-plinth",
+  seal: "vault-bronze-seal",
+} as const;
+
 function sourceImage(scene: Phaser.Scene, key: string): HTMLImageElement | undefined {
   if (!scene.textures.exists(key)) return undefined;
   const source = scene.textures.get(key).getSourceImage();
   return source instanceof HTMLImageElement ? source : undefined;
 }
 
-export function installActorTextures(scene: Phaser.Scene): void {
+export function prepareVaultArtwork(scene: Phaser.Scene): void {
   const atlas = sourceImage(scene, VAULT_ART.actors);
   if (atlas) {
-    const columnWidth = atlas.width / 2;
-    // The top row has clear space above the lower silhouettes, including the brute's shoulder.
-    const splitY = Math.floor(atlas.height * 0.475);
+    // Both upper poses end well above the brute's shoulder, which reaches the atlas midpoint.
+    const splitY = Math.floor(atlas.height * 0.48);
     for (const frame of ACTOR_FRAMES) {
-      const top = frame.row === 0 ? 0 : splitY;
-      drawActor(scene, frame.key, frame.width, frame.height, atlas,
-        frame.column * columnWidth, top, columnWidth, frame.row === 0 ? splitY : atlas.height - splitY);
+      drawCutout(scene, `${frame.key}-artwork`, frame.width * 2, frame.height * 2, atlas,
+        frame.column * atlas.width / 2, frame.row ? splitY : 0, atlas.width / 2,
+        frame.row ? atlas.height - splitY : splitY);
     }
   }
   const boss = sourceImage(scene, VAULT_ART.gatekeeper);
-  if (boss) drawActor(scene, "boss", 160, 160, boss, 0, 0, boss.width, boss.height, true);
+  if (boss) drawCutout(scene, "boss-artwork", 320, 320, boss, 0, 0, boss.width, boss.height, true);
+
+  const scenery = sourceImage(scene, VAULT_ART.scenery);
+  if (!scenery) return;
+  Object.values(SCENERY_TEXTURES).forEach((key, index) => {
+    const size = key === SCENERY_TEXTURES.seal ? 448 : 256;
+    drawCutout(scene, key, size, size, scenery,
+      index % 2 * scenery.width / 2, Math.floor(index / 2) * scenery.height / 2,
+      scenery.width / 2, scenery.height / 2);
+  });
 }
 
-function drawActor(
+function drawCutout(
   scene: Phaser.Scene,
   key: string,
   width: number,
@@ -49,6 +65,7 @@ function drawActor(
   frameHeight: number,
   mirror = false,
 ): void {
+  if (scene.textures.exists(key)) return;
   const frame = document.createElement("canvas");
   frame.width = Math.floor(frameWidth);
   frame.height = Math.floor(frameHeight);
@@ -87,14 +104,37 @@ function drawActor(
   }
   output.drawImage(frame, left, top, trimWidth, trimHeight,
     (width - drawnWidth) / 2, (height - drawnHeight) / 2, drawnWidth, drawnHeight);
-  // Keep the procedural texture keys and native dimensions so sprite bodies keep the same offsets.
-  if (scene.textures.exists(key)) scene.textures.remove(key);
   scene.textures.addCanvas(key, canvas);
 }
 
+export function attachActorArtwork(scene: Phaser.Scene, sprite: Phaser.Physics.Arcade.Sprite): void {
+  const key = `${sprite.texture.key}-artwork`;
+  if (!scene.textures.exists(key)) return;
+  // Keep the existing physics sprite and its dimensions. Only the render image uses the larger texture.
+  sprite.cameraFilter = 0x7fffffff;
+  const artwork = scene.add.image(sprite.x, sprite.y, key).setName(key);
+  const sync = (): void => {
+    artwork
+      .setVisible(sprite.visible)
+      .setPosition(sprite.x, sprite.y)
+      .setRotation(sprite.rotation)
+      .setAlpha(sprite.alpha)
+      .setDisplaySize(sprite.displayWidth, sprite.displayHeight);
+    if (artwork.depth !== sprite.depth) artwork.setDepth(sprite.depth);
+    if (artwork.tintTopLeft !== sprite.tintTopLeft) artwork.setTint(sprite.tintTopLeft);
+  };
+  scene.events.on(Phaser.Scenes.Events.POST_UPDATE, sync);
+  sprite.once(Phaser.GameObjects.Events.DESTROY, () => {
+    scene.events.off(Phaser.Scenes.Events.POST_UPDATE, sync);
+    artwork.destroy();
+  });
+  sync();
+}
+
 const TILE_TEXTURE = "vault-art-tiles";
-const SWATCH_TILES = 4;
+const SWATCH_TILES = 8;
 const TILES_PER_SWATCH = SWATCH_TILES * SWATCH_TILES;
+const ATLAS_COLUMNS = 16;
 const PADDING = 1;
 
 function isMirroredTile(coordinate: number): boolean {
@@ -111,7 +151,8 @@ function prepareMaterialTiles(scene: Phaser.Scene, tileSize: number): boolean {
   const source = sourceImage(scene, VAULT_ART.materials);
   if (!source) return false;
   const stride = tileSize + PADDING * 2;
-  const texture = scene.textures.createCanvas(TILE_TEXTURE, TILES_PER_SWATCH * stride, 4 * stride);
+  const texture = scene.textures.createCanvas(TILE_TEXTURE,
+    ATLAS_COLUMNS * stride, 4 * TILES_PER_SWATCH / ATLAS_COLUMNS * stride);
   if (!texture) return false;
   const { context } = texture;
   const sourceWidth = source.width / (SWATCH_TILES * 2);
@@ -121,8 +162,9 @@ function prepareMaterialTiles(scene: Phaser.Scene, tileSize: number): boolean {
     for (let tile = 0; tile < TILES_PER_SWATCH; tile += 1) {
       const sx = (material % 2 * SWATCH_TILES + tile % SWATCH_TILES) * sourceWidth;
       const sy = (Math.floor(material / 2) * SWATCH_TILES + Math.floor(tile / SWATCH_TILES)) * sourceHeight;
-      const x = tile * stride + PADDING;
-      const y = material * stride + PADDING;
+      const index = material * TILES_PER_SWATCH + tile;
+      const x = index % ATLAS_COLUMNS * stride + PADDING;
+      const y = Math.floor(index / ATLAS_COLUMNS) * stride + PADDING;
       context.drawImage(source, sx, sy, sourceWidth, sourceHeight, x, y, tileSize, tileSize);
       // Extrude border pixels so linear filtering can't sample unpainted gaps between tiles.
       const canvas = texture.getCanvas();

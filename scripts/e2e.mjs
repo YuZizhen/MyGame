@@ -168,9 +168,13 @@ try {
     const game = window.__ASHEN_GAME__;
     const scene = game.scene.getScene("GameScene");
     const layer = scene.children.list.find((object) => object.type === "TilemapLayer");
+    const heroVisual = scene.children.getByName("player-artwork");
     return game.textures.exists("vault-actor-art") && game.textures.exists("vault-gatekeeper-art")
       && layer?.tileset[0]?.name === "vault-art-tiles" && scene.player.width === 82
-      && scene.player.height === 72 && scene.player.body.radius === 18;
+      && scene.player.height === 72 && scene.player.body.radius === 18
+      && heroVisual?.width === 164 && heroVisual.displayWidth === scene.player.displayWidth
+      && scene.children.list.some((object) => object.texture?.key === "vault-lantern-plinth")
+      && scene.children.getByName("vault-arena-seal");
   }), "Generated gameplay artwork failed to load or altered the hunter's collision frame");
   await saveArtworkPreview("ashen-dungeon.png");
   assert(
@@ -928,6 +932,7 @@ try {
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=boss`);
     await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.getScene("GameScene")?.bossEncounterActive === true);
+    await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").cameras.main.zoom < 0.76);
     await saveArtworkPreview("ashen-gatekeeper.png");
   }
   assert(runtimeErrors.length === 0, `Browser runtime errors: ${runtimeErrors.join(" | ")}`);

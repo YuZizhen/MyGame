@@ -1,5 +1,6 @@
 import Phaser from "phaser";
-import { drawMaterialLayer, installActorTextures } from "./VaultArtwork";
+import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
+import { dressVaultWalls } from "./VaultScenery";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
   ASSAULT_RIG,
@@ -656,7 +657,7 @@ export class GameScene extends Phaser.Scene {
     graphics.fillStyle(0xb9eee4).fillCircle(74, 73, 7);
     graphics.generateTexture("boss", 160, 160);
     graphics.destroy();
-    installActorTextures(this);
+    prepareVaultArtwork(this);
   }
 
   private drawDungeon(): void {
@@ -677,6 +678,7 @@ export class GameScene extends Phaser.Scene {
       return false;
     };
     const hasMaterialArt = drawMaterialLayer(this, this.dungeon, TILE_SIZE, isLavaEdge);
+    const hasScenery = this.textures.exists(SCENERY_TEXTURES.rubble);
 
     // 不可进入的岩浆外缘：深色熔岩带先连成片，再叠少量亮纹，避免出现方格贴图感。
     for (let y = 0; y < this.dungeon.height; y += 1) {
@@ -774,7 +776,7 @@ export class GameScene extends Phaser.Scene {
         graphics.beginPath().moveTo(startX + 35, startY + 16).lineTo(startX + 21, startY + 45).strokePath();
       }
 
-      if (room.id % 3 === 1 && !room.isBoss) {
+      if (!hasScenery && room.id % 3 === 1 && !room.isBoss) {
         const glow = this.add
           .image(left + 76, top + 76, "soft_glow")
           .setTint(0xd98632)
@@ -792,6 +794,13 @@ export class GameScene extends Phaser.Scene {
         if (tileAt(x, y) !== 2) continue;
         const centerX = (x + 0.5) * TILE_SIZE;
         const centerY = (y + 0.5) * TILE_SIZE;
+        if (hasScenery) {
+          graphics.fillStyle(0x030505, 0.7).fillEllipse(centerX + 4, centerY + 15, 66, 34);
+          this.add.image(centerX, centerY - 5, SCENERY_TEXTURES.rubble)
+            .setDisplaySize(TILE_SIZE + 5, TILE_SIZE + 5).setFlipX((x + y) % 2 === 0)
+            .setDepth(centerY);
+          continue;
+        }
         const points: Phaser.Geom.Point[] = [];
         for (let point = 0; point < 9; point += 1) {
           const angle = (point / 9) * Math.PI * 2;
@@ -867,11 +876,17 @@ export class GameScene extends Phaser.Scene {
     }
 
     for (const room of this.dungeon.rooms) this.drawRoomDoorways(graphics, room, isFloor);
+    dressVaultWalls(this, this.dungeon, TILE_SIZE);
 
     for (const room of this.dungeon.rooms) {
       if (!room.isBoss) continue;
       const centerX = (room.centerX + 0.5) * TILE_SIZE;
       const centerY = (room.centerY + 0.5) * TILE_SIZE;
+      if (this.textures.exists(SCENERY_TEXTURES.seal)) {
+        this.add.image(centerX, centerY, SCENERY_TEXTURES.seal)
+          .setDisplaySize(560, 560).setAlpha(0.83).setDepth(-965).setName("vault-arena-seal");
+        continue;
+      }
       graphics.lineStyle(12, 0x334047, 0.8).strokeCircle(centerX, centerY, 360);
       graphics.lineStyle(4, 0x36b7a2, 0.42).strokeCircle(centerX, centerY, 250);
       for (let index = 0; index < 8; index += 1) {
@@ -944,6 +959,7 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(-890).setScale(1.12).setAlpha(0.4);
     this.player = this.physics.add.sprite(startX, startY, "player").setDepth(6);
     this.player.setCircle(18, 23, 18).setCollideWorldBounds(true);
+    attachActorArtwork(this, this.player);
   }
 
   private createDropPackExitPortal(): void {
@@ -1723,6 +1739,7 @@ export class GameScene extends Phaser.Scene {
     const textureSize = kind === "boss" ? 160 : kind === "brute" ? 80 : kind === "stalker" ? 64 : 56;
     sprite.setCircle(radius, textureSize / 2 - radius, textureSize / 2 - radius);
     this.enemyGroup.add(sprite);
+    attachActorArtwork(this, sprite);
 
     const mob: MobState = {
       sprite,
@@ -2294,7 +2311,7 @@ export class GameScene extends Phaser.Scene {
 
   private destroyMobSprite(mob: MobState): void {
     this.mobs = this.mobs.filter((candidate) => candidate !== mob);
-    if (mob.sprite.active) mob.sprite.destroy();
+    mob.sprite.destroy();
   }
 
   private showEnemyTelegraph(mob: MobState): void {
