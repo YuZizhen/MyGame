@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
+import { join } from "node:path";
 import process from "node:process";
 import { chromium } from "playwright-core";
 
 const PORT = await findAvailablePort();
 const BASE_URL = `http://127.0.0.1:${PORT}`;
+const artworkPreviewDirectory = process.env.ASHEN_ART_PREVIEW_DIR;
 const configuredBrowserPath = process.env.BROWSER_PATH ?? process.env.EDGE_PATH;
 if (configuredBrowserPath && !existsSync(configuredBrowserPath)) {
   throw new Error(`Configured browser does not exist: ${configuredBrowserPath}`);
@@ -113,6 +115,11 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
   const page = await context.newPage();
   page.setDefaultTimeout(45_000);
+  const saveArtworkPreview = async (name) => {
+    if (artworkPreviewDirectory) {
+      await page.screenshot({ path: join(artworkPreviewDirectory, name) });
+    }
+  };
   const clickGamePoint = async (x, y) => {
     const point = await page.evaluate(({ gameX, gameY }) => {
       const bounds = document.querySelector("canvas").getBoundingClientRect();
@@ -130,6 +137,9 @@ try {
     const labels = hub.objects.filter((object) => typeof object.text === "string").map((object) => object.text);
     return labels.includes("进入探索   Enter") && labels.includes("灰烬前厅") && labels.includes("仓库") && labels.includes("交易行");
   });
+  assert(await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("HubScene").children.list
+    .some((object) => object.texture?.key === "vault-entrance-art")), "Generated entrance artwork is missing");
+  await saveArtworkPreview("ashen-entrance.png");
   await page.keyboard.press("Digit3");
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
@@ -154,6 +164,15 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "home");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));
+  assert(await page.evaluate(() => {
+    const game = window.__ASHEN_GAME__;
+    const scene = game.scene.getScene("GameScene");
+    const layer = scene.children.list.find((object) => object.type === "TilemapLayer");
+    return game.textures.exists("vault-actor-art") && game.textures.exists("vault-gatekeeper-art")
+      && layer?.tileset[0]?.name === "vault-art-tiles" && scene.player.width === 82
+      && scene.player.height === 72 && scene.player.body.radius === 18;
+  }), "Generated gameplay artwork failed to load or altered the hunter's collision frame");
+  await saveArtworkPreview("ashen-dungeon.png");
   assert(
     await page.evaluate(() => {
       const game = window.__ASHEN_GAME__;
@@ -906,6 +925,11 @@ try {
     return !scene.repairAction && armor.currentDurability === 15 && armor.maxDurability === 85
       && !scene.loadout.rig.pockets.some((pocket) => pocket.placements.some((entry) => entry.item.id === "patch"));
   });
+  if (artworkPreviewDirectory) {
+    await page.goto(`${BASE_URL}/?qa=boss`);
+    await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.getScene("GameScene")?.bossEncounterActive === true);
+    await saveArtworkPreview("ashen-gatekeeper.png");
+  }
   assert(runtimeErrors.length === 0, `Browser runtime errors: ${runtimeErrors.join(" | ")}`);
 
   await context.close();

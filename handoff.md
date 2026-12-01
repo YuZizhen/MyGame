@@ -2,7 +2,7 @@
 
 更新日期：2026-12-02  
 开发分支：`codex/container-system-hardening`  
-已验证的功能基线：`2f67c46`（护甲、甲修、交易行分类和弹药合并）
+经济与护甲阶段的基线：`2f67c46`（护甲、甲修、交易行分类和弹药合并）
 
 ## 当前任务
 
@@ -16,6 +16,7 @@
 - **交易与存档**：交易行有枪械、弹药、护具、医疗、甲修五个购买分类。仓库支持分页、整备、确认出售、付费维修和弹药合并。存档使用本地 `localStorage`，布局版本为 v3。开局将整备物品移出仓库，阵亡或中途退出会损失部署物品，撤离才返还保留物品。
 - **护甲与甲修**：三档护甲初始耐久分别为 50、70、90。受击按护甲等级抵挡部分伤害，每抵挡 1 点扣 1 点耐久，零耐久失效。`H` 快速使用甲修，也可从行囊指定。受击中断时保留甲修。以 `0/90` 为例，简易甲修修到 `15/85`，高级甲修修到 `75/75`。未耗尽的护甲也可维修，仓库付费维修显示价格与修复后耐久。
 - **弹药**：同口径、同弹种每堆最多 60 发。拾取、购买、回仓会尝试补齐兼容堆，局内可拖动合并，溢出量留在原格。仓库手动合并只使用整备状态相同的弹堆，避免改变已经选定的携带数量。
+- **新版美术**：前厅使用遗迹入口图，游戏内换用猎人、三类小怪和遗迹守门人的 2.5D 精灵。地图增加石板、岩浆、墙面和 Boss 房材质，两个出口有独立配色的符文与光晕。素材与提示词见 [docs/ARTWORK.md](docs/ARTWORK.md)。
 
 ## 当前问题与待验证项
 
@@ -23,6 +24,7 @@
 - 护甲减伤、甲修价格、商店支出与撤离收益已接通，需要实际跑局确认数值节奏。难度分层和防破产的定时制式装备券还未实现。
 - `GameScene.ts` 和 `HudScene.ts` 较大。复杂地形上的敌人使用简单避障，丢包出口目前主要靠橙色传送门和小地图标记识别。
 - 旧存档里的护甲收藏品可能没有防护属性，仍可出售。特殊药剂槽暂未开放。
+- 角色精灵目前随面向旋转，移动、攻击和受击仍沿用现有特效。独立动作动画可以作为下一轮美术升级。
 
 ## 下一步计划
 
@@ -43,7 +45,7 @@
 
 ## 验证与代码入口
 
-- 基线验证：`npm run check` 通过 89 项单元测试及生产构建，`npm run test:e2e` 通过浏览器回归。此次交接仅新增文档，沿用该基线的验证结果。
+- 基线验证：`npm run check` 通过 89 项单元测试及生产构建，`npm run test:e2e` 通过浏览器回归。
 - 运行与复测：`npm run dev` 启动游戏，`npm run check:full` 执行完整检查。浏览器场景入口见 [scripts/e2e.mjs](scripts/e2e.mjs)，完整历史见 [docs/PROGRESS.md](docs/PROGRESS.md)。
 - 领域规则见 [loadout.ts](src/domain/loadout.ts)、[armor.ts](src/domain/armor.ts) 和 [combatInventory.ts](src/domain/combatInventory.ts)。购买、整备、撤离与仓库事务见 [profileStore.ts](src/profile/profileStore.ts)。
 - 前厅与仓库界面见 [HubScene.ts](src/game/HubScene.ts)，战斗、地牢与 HUD 分别见 [GameScene.ts](src/game/GameScene.ts)、[DungeonGenerator.ts](src/game/DungeonGenerator.ts) 和 [HudScene.ts](src/game/HudScene.ts)。

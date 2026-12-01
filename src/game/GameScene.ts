@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { drawMaterialLayer, installActorTextures } from "./VaultArtwork";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
   ASSAULT_RIG,
@@ -156,6 +157,7 @@ export class GameScene extends Phaser.Scene {
   private enemyGroup!: Phaser.Physics.Arcade.Group;
   private player!: Phaser.Physics.Arcade.Sprite;
   private playerShadow!: Phaser.GameObjects.Ellipse;
+  private playerLantern!: Phaser.GameObjects.Image;
   private controls!: ControlKeys;
   private mobs: MobState[] = [];
   private chests: ChestState[] = [];
@@ -374,6 +376,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time: number): void {
+    this.playerLantern.setPosition(this.player.x, this.player.y + 8);
     if (this.runState !== "playing") {
       this.player.setVelocity(0, 0);
       if (Phaser.Input.Keyboard.JustDown(this.controls.restart)) this.returnToHub();
@@ -653,10 +656,11 @@ export class GameScene extends Phaser.Scene {
     graphics.fillStyle(0xb9eee4).fillCircle(74, 73, 7);
     graphics.generateTexture("boss", 160, 160);
     graphics.destroy();
+    installActorTextures(this);
   }
 
   private drawDungeon(): void {
-    const graphics = this.add.graphics().setDepth(-1000);
+    let graphics = this.add.graphics().setDepth(-1000);
     graphics.fillStyle(0x100705).fillRect(0, 0, this.worldWidth, this.worldHeight);
     const tileAt = (x: number, y: number): number =>
       x >= 0 && y >= 0 && x < this.dungeon.width && y < this.dungeon.height
@@ -672,6 +676,7 @@ export class GameScene extends Phaser.Scene {
       }
       return false;
     };
+    const hasMaterialArt = drawMaterialLayer(this, this.dungeon, TILE_SIZE, isLavaEdge);
 
     // 不可进入的岩浆外缘：深色熔岩带先连成片，再叠少量亮纹，避免出现方格贴图感。
     for (let y = 0; y < this.dungeon.height; y += 1) {
@@ -699,7 +704,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (let y = 0; y < this.dungeon.height; y += 1) {
       for (let x = 0; x < this.dungeon.width; x += 1) {
-        if (!isLavaEdge(x, y)) continue;
+        if (hasMaterialArt || !isLavaEdge(x, y)) continue;
         const pixelX = x * TILE_SIZE;
         const pixelY = y * TILE_SIZE;
         if ((x + y) % 2 === 0) {
@@ -733,6 +738,8 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+
+    graphics = this.add.graphics().setDepth(-970);
 
     // 房间级磨损、灰尘与长裂缝，避免重复的小方格纹理。
     for (const room of this.dungeon.rooms) {
@@ -835,8 +842,8 @@ export class GameScene extends Phaser.Scene {
         const pixelY = y * TILE_SIZE;
         if (tileAt(x, y - 1) === 0) {
           graphics.fillStyle(0x06090b, 0.62).fillRect(pixelX, pixelY, TILE_SIZE, 18);
-          graphics.fillStyle(0x22292e, 1).fillRect(pixelX, pixelY - 28, TILE_SIZE, 28);
-          graphics.fillStyle(0x3a4247, 1).fillRect(pixelX, pixelY - 40, TILE_SIZE, 13);
+          graphics.fillStyle(0x141b21, hasMaterialArt ? 0.68 : 1).fillRect(pixelX, pixelY - 28, TILE_SIZE, 28);
+          graphics.fillStyle(0x3a4247, hasMaterialArt ? 0.46 : 1).fillRect(pixelX, pixelY - 40, TILE_SIZE, 13);
           graphics.lineStyle(3, 0x69747a, 0.62).beginPath().moveTo(pixelX + 4, pixelY - 39).lineTo(pixelX + 48, pixelY - 39).strokePath();
           if ((x * 7 + y * 11) % 3 === 0) {
             graphics.lineStyle(2, 0x11171a, 0.8).beginPath().moveTo(pixelX + 25, pixelY - 35).lineTo(pixelX + 20, pixelY - 28).strokePath();
@@ -933,6 +940,8 @@ export class GameScene extends Phaser.Scene {
     const startX = (this.dungeon.startRoom.centerX + 0.5) * TILE_SIZE;
     const startY = (this.dungeon.startRoom.centerY + 0.5) * TILE_SIZE;
     this.playerShadow = this.add.ellipse(startX, startY + 20, 54, 24, 0x050709, 0.55).setDepth(5);
+    this.playerLantern = this.add.image(startX, startY + 8, "soft_glow")
+      .setBlendMode(Phaser.BlendModes.ADD).setDepth(-890).setScale(1.12).setAlpha(0.4);
     this.player = this.physics.add.sprite(startX, startY, "player").setDepth(6);
     this.player.setCircle(18, 23, 18).setCollideWorldBounds(true);
   }
@@ -943,6 +952,7 @@ export class GameScene extends Phaser.Scene {
     this.dropPackExitPortal = this.add.circle(exitX, exitY, 54, 0xc87532, 0.24).setDepth(exitY - 2);
     this.dropPackExitRing = this.add.circle(exitX, exitY, 72, 0xc87532, 0.04)
       .setStrokeStyle(6, 0xe3a154, 0.9).setDepth(exitY - 3);
+    this.decorateExitPortal(exitX, exitY, 0xe3a154);
     this.tweens.add({
       targets: this.dropPackExitRing,
       scale: 1.16,
@@ -952,6 +962,24 @@ export class GameScene extends Phaser.Scene {
       duration: 1100,
       ease: "Sine.easeInOut",
     });
+  }
+
+  private decorateExitPortal(x: number, y: number, accent: number): void {
+    const stone = this.add.graphics().setDepth(y - 4);
+    stone.fillStyle(0x0e1216, 0.88).fillCircle(x, y, 83);
+    stone.lineStyle(2, accent, 0.46).strokeCircle(x, y, 82);
+    stone.lineStyle(2, accent, 0.34).strokeCircle(x, y, 46);
+    for (let index = 0; index < 8; index += 1) {
+      const angle = index * Math.PI / 4;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      stone.lineStyle(index % 2 ? 2 : 4, accent, 0.75).lineBetween(
+        x + cos * 67, y + sin * 67, x + cos * 88, y + sin * 88,
+      );
+    }
+    const light = this.add.image(x, y, "soft_glow").setTint(accent)
+      .setDepth(y - 1).setBlendMode(Phaser.BlendModes.ADD).setScale(1.3).setAlpha(0.28);
+    this.tweens.add({ targets: light, alpha: 0.55, duration: 1450, yoyo: true, repeat: -1 });
   }
 
   private createEnemies(): void {
@@ -2532,6 +2560,7 @@ export class GameScene extends Phaser.Scene {
     const exitY = (this.dungeon.bossRoom.centerY + 0.5) * TILE_SIZE;
     this.fullExitPortal = this.add.circle(exitX, exitY, 58, 0x36b7a2, 0.28).setDepth(exitY - 2);
     this.fullExitRing = this.add.circle(exitX, exitY, 76, 0x36b7a2, 0.05).setStrokeStyle(6, 0x62d48c, 0.9).setDepth(exitY - 3);
+    this.decorateExitPortal(exitX, exitY, 0x62d48c);
     this.tweens.add({
       targets: this.fullExitRing,
       scale: 1.18,

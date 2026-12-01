@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { VAULT_ART } from "./VaultArtwork";
 import { quoteWorkshopRepair } from "../domain/armor";
 import { itemCurrentValue, weaponDamagePerSecond, type ItemInstance, type ItemRarity } from "../domain/loadout";
 import {
@@ -230,6 +231,24 @@ export class HubScene extends Phaser.Scene {
   }
 
   private drawAshenGate(): void {
+    if (this.textures.exists(VAULT_ART.entrance)) {
+      const x = 244;
+      const y = 111;
+      const width = 640;
+      const height = 401;
+      const art = this.add.image(x + width / 2, y + height / 2, VAULT_ART.entrance).setDepth(1);
+      const cropWidth = Math.min(art.width, art.height * width / height);
+      const cropHeight = cropWidth * height / width;
+      art.setCrop((art.width - cropWidth) / 2, (art.height - cropHeight) / 2, cropWidth, cropHeight)
+        .setScale(width / cropWidth);
+      const frame = this.add.graphics().setDepth(2);
+      for (let step = 0; step < 12; step += 1) {
+        frame.fillStyle(0x0e1519, (step / 12) ** 2 * 0.72).fillRect(x, y + height - 48 + step * 4, width, 4);
+      }
+      frame.lineStyle(1, 0x735b48, 0.85).strokeRect(x, y, width, height);
+      this.objects.push(art, frame);
+      return;
+    }
     const centerX = 564;
     this.graphics.fillStyle(0x1b2023, 1).fillCircle(centerX, 273, 154);
     this.graphics.fillRect(centerX - 154, 273, 308, 210);

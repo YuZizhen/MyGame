@@ -69,6 +69,7 @@ Evolve the current PvE prototype into a maintainable extraction-game foundation 
 - [x] Categorized market purchases and moved confirmed sales into the warehouse.
 - [x] Added armor durability, damage absorption, timed repair kits, and paid warehouse repair.
 - [x] Added matching-ammo consolidation, including warehouse actions and partial drag merges.
+- [x] Replaced procedural actor silhouettes with five 2.5D sprites and added basalt, lava, wall, arena, and entrance artwork.
 - [x] Added catalog purchasing, warehouse preparation, an atomic active-run ledger, deployment loss, and successful extraction return without duplicated value.
 - [x] Paused physics, scene time, tweens, player input, enemies, and active searches while the Esc menu is open.
 - [x] Added live loadout-corruption tracking to the combat HUD and pause overview with threshold-aware coloring.
@@ -172,6 +173,7 @@ Evolve the current PvE prototype into a maintainable extraction-game foundation 
 | 2026-11-24 | Fixed dungeon and combat quick slots | `npm run test:e2e` | Passed; 12 Chromium scenarios cover shop purchase, preparation, 60-round ammo, timed reload/heal, `1–4` selection, loot, Boss, and both extraction modes |
 | 2026-11-24 | Split extraction routes and fixed weapon slots | `npm run check` + `npm run test:e2e` | Passed; dual-weapon retention/replacement, bottom four-slot bar, Boss-alive drop-pack exit, and Boss-gated full extraction verified |
 | 2026-12-02 | Armor, repairs, and trader categories | `npm run check` + `npm run test:e2e` | Passed; 89 unit tests, production build, and browser coverage for market categories, warehouse sale and paid repair, timed raid repair, and existing scenarios |
+| 2026-12-02 | Actor and dungeon artwork | `npm run check` + `npm run test:e2e` | Passed; 89 unit tests, production build, artwork load and unchanged player collision checks, and screenshot review of the hub, dungeon, and Boss arena |
 
 ## Commits
 
