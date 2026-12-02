@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { prepareHunterMovement } from "./HunterMovement";
 import type { DungeonData } from "./types";
 
 export const VAULT_ART = {
@@ -97,14 +98,18 @@ function drawCutout(
   if (!output) return;
   const drawnWidth = trimWidth * scale;
   const drawnHeight = trimHeight * scale;
+  const leftPadding = (width - drawnWidth) / 2;
+  const topPadding = (height - drawnHeight) / 2;
   output.imageSmoothingQuality = "high";
   if (mirror) {
     output.translate(width, 0);
     output.scale(-1, 1);
   }
-  output.drawImage(frame, left, top, trimWidth, trimHeight,
-    (width - drawnWidth) / 2, (height - drawnHeight) / 2, drawnWidth, drawnHeight);
+  output.drawImage(frame, left, top, trimWidth, trimHeight, leftPadding, topPadding, drawnWidth, drawnHeight);
   scene.textures.addCanvas(key, canvas);
+  if (key === "player-artwork") {
+    prepareHunterMovement(scene, canvas, scale, leftPadding - left * scale, topPadding - top * scale);
+  }
 }
 
 export function attachActorArtwork(scene: Phaser.Scene, sprite: Phaser.Physics.Arcade.Sprite): void {

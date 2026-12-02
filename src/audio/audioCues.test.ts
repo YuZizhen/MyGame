@@ -17,6 +17,7 @@ const EMITTED_AUDIO_EVENTS = [
   "inventory.item.place",
   "inventory.item.rotate",
   "inventory.item.reject",
+  "player.footstep",
   "player.dodge",
   "player.melee.swing",
   "player.ranged.shot",

@@ -181,6 +181,37 @@ try {
       && scene.children.getByName("vault-arena-seal");
   }), "Generated gameplay artwork failed to load or altered the hunter's collision frame");
   await saveArtworkPreview("ashen-dungeon.png");
+  const watchHunterSteps = await page.evaluate(() => {
+    const game = window.__ASHEN_GAME__;
+    const scene = game.scene.getScene("GameScene");
+    const artwork = scene.children.getByName("player-artwork");
+    let steps = 0;
+    const countSteps = (event) => { if (event === "player.footstep") steps += 1; };
+    game.events.on("audio:event", countSteps);
+    window.__hunterStepCount = () => steps;
+    scene.events.once("shutdown", () => game.events.off("audio:event", countSteps));
+    return { x: scene.player.x, idleImage: artwork.texture.key };
+  });
+  assert(watchHunterSteps.idleImage === "player-artwork", "A stationary hunter should render its idle pose");
+  await page.keyboard.down("d");
+  await page.waitForFunction((startX) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const artwork = scene.children.getByName("player-artwork");
+    const rear = scene.children.getByName("player-walk-rear-leg");
+    const front = scene.children.getByName("player-walk-front-leg");
+    return scene.player.x > startX + 42 && artwork.texture.key === "player-walk-torso"
+      && rear.visible && front.visible && Math.abs(rear.rotation - front.rotation) > 0.001
+      && artwork.y < scene.player.y - 0.5 && window.__hunterStepCount() > 0
+      && scene.children.getByName("player-footstep");
+  }, watchHunterSteps.x, { timeout: 3_000 });
+  await saveArtworkPreview("ashen-hunter-stride.png");
+  await page.keyboard.up("d");
+  await page.waitForFunction(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return scene.children.getByName("player-artwork").texture.key === "player-artwork"
+      && !scene.children.getByName("player-walk-rear-leg").visible
+      && !scene.children.getByName("player-walk-front-leg").visible;
+  });
   assert(
     await page.evaluate(() => {
       const game = window.__ASHEN_GAME__;

@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { showBossShockwave, showImpact, showShot, showSweep } from "./CombatEffects";
+import { attachHunterMovement } from "./HunterMovement";
 import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
 import { dressVaultWalls } from "./VaultScenery";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
@@ -980,7 +981,9 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(-890).setScale(1.12).setAlpha(0.4);
     this.player = this.physics.add.sprite(startX, startY, "player").setDepth(6);
     this.player.setCircle(18, 23, 18).setCollideWorldBounds(true);
-    attachActorArtwork(this, this.player);
+    if (!attachHunterMovement(this, this.player, this.playerShadow, () => this.time.now < this.rollingUntil)) {
+      attachActorArtwork(this, this.player);
+    }
   }
 
   private createDropPackExitPortal(): void {
