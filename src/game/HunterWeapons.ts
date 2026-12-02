@@ -1,0 +1,141 @@
+import Phaser from "phaser";
+import { isRangedWeapon, type ItemInstance } from "../domain/loadout";
+import { weaponArtworkKey } from "./InventoryArtwork";
+
+export const HUNTER_ARMS = [
+  {
+    key: "player-support-arm",
+    joint: [172, 96],
+    hand: [324, 98],
+    outline: [[155, 55], [224, 37], [286, 53], [351, 76], [357, 114],
+      [328, 133], [294, 111], [251, 99], [215, 106], [176, 115], [155, 94]],
+  },
+  {
+    key: "player-weapon-arm",
+    joint: [209, 248],
+    hand: [302, 301],
+    outline: [[188, 252], [216, 246], [237, 252], [259, 262], [275, 269],
+      [307, 257], [338, 281], [337, 320], [302, 340], [266, 327],
+      [220, 320], [190, 291]],
+  },
+] as const;
+
+// Grip and muzzle coordinates are normalized to each trimmed inventory cutout.
+const WEAPON_ART = {
+  blade: { size: 63, grip: [0.19, 0.84], angle: 0.39 },
+  axe: { size: 57, grip: [0.18, 0.86], angle: 0.78 },
+  pistol: { size: 37, grip: [0.15, 0.72], angle: 0, muzzle: [0.96, 0.21], support: [0.31, 0.53] },
+  rifle: { size: 65, grip: [0.32, 0.66], angle: 0.63, muzzle: [0.98, 0.051], support: [0.57, 0.45] },
+} as const;
+
+type WeaponLook = keyof typeof WEAPON_ART;
+type Point = { x: number; y: number };
+type Arm = { image: Phaser.GameObjects.Image; joint: Point; hand: Point };
+type BodyPose = Point & { width: number; height: number; rotation: number; depth: number; alpha: number; tint: number; visible: boolean };
+
+function appearance(item: ItemInstance | undefined): WeaponLook {
+  if (item?.icon === "axe" || item?.definitionId === "breach_axe") return "axe";
+  if (isRangedWeapon(item)) return item?.icon === "rifle" || item?.weaponStats?.ammoType === "rifle" ? "rifle" : "pistol";
+  return "blade";
+}
+
+export function attachHunterWeapons(scene: Phaser.Scene) {
+  const [support, primary] = HUNTER_ARMS.map(({ key }): Arm => {
+    const image = scene.add.image(0, 0, key).setName(key);
+    const { joint, hand } = image.frame.customData as Pick<Arm, "joint" | "hand">;
+    return { image: image.setOrigin(joint.x, joint.y), joint, hand };
+  });
+  const weapon = scene.add.image(0, 0, weaponArtworkKey("blade")).setName("player-held-weapon");
+  let swing: { startedAt: number; override?: WeaponLook } | undefined;
+  let shotAt = -Infinity;
+  let muzzle: Point | undefined;
+
+  const render = (pose: BodyPose, time: number, item: ItemInstance | undefined, reload: number, stride: number): void => {
+    if (!pose.visible) {
+      support.image.setVisible(false);
+      primary.image.setVisible(false);
+      weapon.setVisible(false);
+      muzzle = undefined;
+      return;
+    }
+    const elapsed = swing ? (time - swing.startedAt) / 275 : 1;
+    if (elapsed >= 1) swing = undefined;
+    const look = swing?.override ?? appearance(item);
+    const art = WEAPON_ART[look];
+    const key = weaponArtworkKey(look);
+    const ranged = "muzzle" in art;
+    const recoil = ranged ? Math.max(0, 1 - (time - shotAt) / 130) : 0;
+    const reloadTilt = ranged ? reload * 0.58 : 0;
+    const swingArc = !ranged && swing ? Math.sin(Math.PI * elapsed) * 1.15 - Math.max(0, 1 - 4 * elapsed) * 0.55 : 0;
+    const armAngle = ranged ? -0.60 + reloadTilt + recoil * 0.18 : -0.18 + stride * 0.12 + swingArc * 0.58;
+    const transformed = (x: number, y: number): Point => ({
+      x: pose.x + x * Math.cos(pose.rotation) - y * Math.sin(pose.rotation),
+      y: pose.y + x * Math.sin(pose.rotation) + y * Math.cos(pose.rotation),
+    });
+    const shoulder = (arm: Arm) => transformed((arm.joint.x - 0.5) * pose.width, (arm.joint.y - 0.5) * pose.height);
+    const held = placeArm(primary, pose, shoulder(primary), pose.rotation + armAngle, 1, pose.depth + 0.2);
+
+    if (weapon.texture.key !== key) weapon.setTexture(key);
+    weapon.setOrigin(...art.grip)
+      .setScale(art.size * pose.width / 82 / Math.max(weapon.width, weapon.height))
+      .setPosition(held.x, held.y)
+      .setRotation(pose.rotation + art.angle + (ranged ? reloadTilt - recoil * 0.22 : swingArc))
+      .setVisible(scene.textures.exists(key))
+      .setAlpha(pose.alpha);
+    if (weapon.depth !== pose.depth + 0.1) weapon.setDepth(pose.depth + 0.1);
+    if (weapon.tintTopLeft !== pose.tint) weapon.setTint(pose.tint);
+    const shoulderPoint = shoulder(support);
+    if (ranged) {
+      const brace = weaponPoint(weapon, art.support);
+      const x = brace.x - shoulderPoint.x;
+      const y = brace.y - shoulderPoint.y;
+      const handX = support.hand.x * pose.width;
+      const handY = support.hand.y * pose.height;
+      const rotation = Math.atan2(y, x) - Math.atan2(handY, handX);
+      const reach = Math.hypot(x, y) / Math.hypot(handX, handY);
+      placeArm(support, pose, shoulderPoint, rotation, Phaser.Math.Clamp(reach, 0.63, 1.3), pose.depth + 0.19);
+      muzzle = weapon.visible ? weaponPoint(weapon, art.muzzle) : undefined;
+    } else {
+      placeArm(support, pose, shoulderPoint, pose.rotation + 0.15 - stride * 0.17 - swingArc * 0.19, 1, pose.depth - 0.1);
+      muzzle = undefined;
+    }
+  };
+
+  return {
+    render,
+    swing(time: number, meleeWeapon: ItemInstance | undefined, temporary: boolean) {
+      swing = { startedAt: time, override: temporary ? appearance(meleeWeapon) : undefined };
+    },
+    shoot(time: number, item: ItemInstance): Point | undefined {
+      shotAt = time;
+      return weapon.texture.key === weaponArtworkKey(appearance(item)) ? muzzle : undefined;
+    },
+    destroy() {
+      support.image.destroy();
+      primary.image.destroy();
+      weapon.destroy();
+    },
+  };
+}
+
+function placeArm(arm: Arm, pose: BodyPose, shoulder: Point, rotation: number, reach: number, depth: number): Point {
+  const { image, hand } = arm;
+  image.setPosition(shoulder.x, shoulder.y).setRotation(rotation)
+    .setDisplaySize(pose.width * reach, pose.height * reach)
+    .setAlpha(pose.alpha).setVisible(true);
+  if (image.depth !== depth) image.setDepth(depth);
+  if (image.tintTopLeft !== pose.tint) image.setTint(pose.tint);
+  return {
+    x: shoulder.x + (hand.x * pose.width * Math.cos(rotation) - hand.y * pose.height * Math.sin(rotation)) * reach,
+    y: shoulder.y + (hand.x * pose.width * Math.sin(rotation) + hand.y * pose.height * Math.cos(rotation)) * reach,
+  };
+}
+
+function weaponPoint(weapon: Phaser.GameObjects.Image, point: readonly [number, number]): Point {
+  const x = (point[0] - weapon.originX) * weapon.displayWidth;
+  const y = (point[1] - weapon.originY) * weapon.displayHeight;
+  return {
+    x: weapon.x + x * Math.cos(weapon.rotation) - y * Math.sin(weapon.rotation),
+    y: weapon.y + x * Math.sin(weapon.rotation) + y * Math.cos(weapon.rotation),
+  };
+}

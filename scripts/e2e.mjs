@@ -192,7 +192,7 @@ try {
     scene.events.once("shutdown", () => game.events.off("audio:event", countSteps));
     return { x: scene.player.x, idleImage: artwork.texture.key };
   });
-  assert(watchHunterSteps.idleImage === "player-artwork", "A stationary hunter should render its idle pose");
+  assert(watchHunterSteps.idleImage === "player-ready-body", "A stationary hunter should render its idle pose");
   await page.keyboard.down("d");
   await page.waitForFunction((startX) => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -208,10 +208,28 @@ try {
   await page.keyboard.up("d");
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
-    return scene.children.getByName("player-artwork").texture.key === "player-artwork"
+    return scene.children.getByName("player-artwork").texture.key === "player-ready-body"
       && !scene.children.getByName("player-walk-rear-leg").visible
       && !scene.children.getByName("player-walk-front-leg").visible;
   });
+  const heldWeaponTexture = async (key) => page.waitForFunction((textureKey) => {
+    const held = window.__ASHEN_GAME__.scene.getScene("GameScene").children.getByName("player-held-weapon");
+    return held?.visible && held.texture.key === textureKey;
+  }, key, { timeout: 3_000 });
+  await heldWeaponTexture("vault-item-blade");
+  await page.mouse.move(914, 355);
+  const starterSword = await page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const sword = scene.loadout.weapon;
+    scene.loadout.weapon = { ...sword, definitionId: "breach_axe", icon: "axe" };
+    return sword;
+  });
+  await heldWeaponTexture("vault-item-axe");
+  await saveArtworkPreview("ashen-hunter-axe.png");
+  await page.evaluate((sword) => {
+    window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.weapon = sword;
+  }, starterSword);
+  await heldWeaponTexture("vault-item-blade");
   assert(
     await page.evaluate(() => {
       const game = window.__ASHEN_GAME__;
@@ -321,6 +339,27 @@ try {
   });
   await page.keyboard.press("Digit2");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").selectedWeaponSlot === 2);
+  await heldWeaponTexture("vault-item-pistol");
+  await saveArtworkPreview("ashen-hunter-pistol.png");
+  const pistol = await page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const sidearm = scene.loadout.rangedWeapon;
+    scene.loadout.rangedWeapon = {
+      ...sidearm, definitionId: "semi_rifle", icon: "rifle",
+      weaponStats: { ...sidearm.weaponStats, ammoType: "rifle" },
+    };
+    return sidearm;
+  });
+  await heldWeaponTexture("vault-item-rifle");
+  await saveArtworkPreview("ashen-hunter-rifle.png");
+  await page.evaluate((sidearm) => {
+    window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.rangedWeapon = sidearm;
+  }, pistol);
+  await heldWeaponTexture("vault-item-pistol");
+  const angleBeforeReload = await page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return scene.children.getByName("player-held-weapon").rotation - scene.player.rotation;
+  });
   const beforeReloadX = await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("GameScene").player.x);
   await page.keyboard.down("d");
   await page.keyboard.press("r");
@@ -329,6 +368,11 @@ try {
     return scene.reloadAction !== undefined && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 0
       && scene.player.x > startX + 12 && Math.abs(scene.player.body.velocity.x - 108) < 1;
   }, beforeReloadX, { timeout: 3_000 });
+  await page.waitForFunction((angle) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const held = scene.children.getByName("player-held-weapon");
+    return scene.reloadAction && held.rotation - scene.player.rotation > angle + 0.2;
+  }, angleBeforeReload, { timeout: 3_000 });
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const reserve = scene.loadout.rig.pockets.flatMap((pocket) => pocket.placements).find((placement) => placement.item.id === "qa-ammo")?.item.quantity;
@@ -349,6 +393,7 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.rangedWeapon.weaponStats.loadedAmmo === 11);
   assert(await page.evaluate(() => window.__qaShotEffect), "Firing did not create a tracer and muzzle effect");
   await page.keyboard.press("Digit1");
+  await heldWeaponTexture("vault-item-blade");
   assert(
     await page.evaluate(() => {
       const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -541,9 +586,19 @@ try {
     window.__ASHEN_GAME__.scene.getScene("GameScene").chests[0].loot[0].rarity = "red";
   });
   await page.keyboard.down("e");
-  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").chests[0]?.opened === true);
-  await page.keyboard.up("e");
-  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === true);
+  try {
+    await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === true,
+      undefined, { timeout: 8_000 });
+  } catch (error) {
+    const chestState = await page.evaluate(() => {
+      const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      return { opened: scene.chests[0]?.opened, runState: scene.runState, bossActive: scene.bossEncounterActive,
+        loadoutOpen: scene.lootPanelOpen, diagnostics: document.querySelector("#runtime-diagnostics pre")?.textContent };
+    });
+    throw new Error(`Chest did not open: ${JSON.stringify(chestState)}. ${runtimeErrors.join(" | ")}`, { cause: error });
+  } finally {
+    await page.keyboard.up("e");
+  }
   const clickLootBefore = await page.evaluate(
     () => {
       const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;

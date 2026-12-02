@@ -1,6 +1,9 @@
 import Phaser from "phaser";
+import type { ItemInstance } from "../domain/loadout";
+import { attachHunterWeapons, HUNTER_ARMS } from "./HunterWeapons";
 
 const HUNTER_ART = "player-artwork";
+const HUNTER_READY = "player-ready-body";
 const HUNTER_TORSO = "player-walk-torso";
 const STEP_DISTANCE = 38;
 const MAX_FRAME_MOVEMENT = 32;
@@ -39,32 +42,53 @@ export function prepareHunterMovement(
 ): void {
   if (scene.textures.exists(HUNTER_TORSO)) return;
   const texture = (key: string) => scene.textures.createCanvas(key, source.width, source.height)!;
-  const torso = texture(HUNTER_TORSO);
-  torso.context.drawImage(source, 0, 0);
-  for (const leg of LEGS) {
+  const point = ([x, y]: readonly [number, number]) => ({
+    x: (left + x * scale) / source.width,
+    y: (top + y * scale) / source.height,
+  });
+  const cutPart = (key: string, shape: readonly (readonly [number, number])[], base: Phaser.Textures.CanvasTexture) => {
     const outline = new Path2D();
-    for (const [index, [x, y]] of leg.outline.entries()) {
+    for (const [index, [x, y]] of shape.entries()) {
       const px = left + x * scale;
       const py = top + y * scale;
       if (index === 0) outline.moveTo(px, py);
       else outline.lineTo(px, py);
     }
     outline.closePath();
-    torso.context.globalCompositeOperation = "destination-out";
-    torso.context.fill(outline);
+    base.context.save();
+    base.context.globalCompositeOperation = "destination-out";
+    base.context.fill(outline);
+    base.context.restore();
 
-    const legTexture = texture(leg.key);
-    legTexture.context.save();
-    legTexture.context.clip(outline);
-    legTexture.context.drawImage(source, 0, 0);
-    legTexture.context.restore();
-    legTexture.refresh();
+    const part = texture(key);
+    part.context.save();
+    part.context.clip(outline);
+    part.context.drawImage(source, 0, 0);
+    part.context.restore();
+    part.refresh();
+    return part.get();
+  };
+  const ready = texture(HUNTER_READY);
+  ready.context.drawImage(source, 0, 0);
+  for (const arm of HUNTER_ARMS) {
+    const joint = point(arm.joint);
+    const hand = point(arm.hand);
+    cutPart(arm.key, arm.outline, ready).customData = {
+      joint,
+      hand: { x: hand.x - joint.x, y: hand.y - joint.y },
+    };
+  }
+  ready.refresh();
+  const torso = texture(HUNTER_TORSO);
+  torso.context.drawImage(ready.getCanvas(), 0, 0);
+  for (const leg of LEGS) {
+    const joint = point(leg.joint);
+    const sole = point(leg.sole);
     // Origins within the padded, trimmed texture. The sole is relative to the joint.
-    legTexture.get().customData = {
-      x: (left + leg.joint[0] * scale) / source.width,
-      y: (top + leg.joint[1] * scale) / source.height,
-      soleX: (leg.sole[0] - leg.joint[0]) * scale / source.width,
-      soleY: (leg.sole[1] - leg.joint[1]) * scale / source.height,
+    cutPart(leg.key, leg.outline, torso).customData = {
+      ...joint,
+      soleX: sole.x - joint.x,
+      soleY: sole.y - joint.y,
     };
   }
   torso.refresh();
@@ -74,9 +98,9 @@ export function attachHunterMovement(
   scene: Phaser.Scene,
   player: Phaser.Physics.Arcade.Sprite,
   shadow: Phaser.GameObjects.Ellipse,
-  isRolling: () => boolean,
-): boolean {
-  if (!scene.textures.exists(HUNTER_TORSO)) return false;
+  currentPose: () => { rolling: boolean; weapon?: ItemInstance; reload: number },
+) {
+  if (!scene.textures.exists(HUNTER_TORSO)) return undefined;
   player.cameraFilter = 0x7fffffff;
   const artwork = scene.add.image(player.x, player.y, HUNTER_ART).setName(HUNTER_ART);
   const legs = LEGS.map((leg) => {
@@ -84,6 +108,7 @@ export function attachHunterMovement(
     const joint = image.frame.customData as LegJoint;
     return { image: image.setOrigin(joint.x, joint.y), joint };
   });
+  const weapons = attachHunterWeapons(scene);
   let previousX = player.x;
   let previousY = player.y;
   let travel = 0;
@@ -92,13 +117,14 @@ export function attachHunterMovement(
   let directionY = 0;
 
   const sync = (time: number): void => {
+    const { rolling, weapon, reload } = currentPose();
     const dx = player.x - previousX;
     const dy = player.y - previousY;
     previousX = player.x;
     previousY = player.y;
     const distance = Math.hypot(dx, dy);
     const speed = player.body?.velocity.length() ?? 0;
-    const canWalk = player.visible && !isRolling() && speed > 0 && distance <= MAX_FRAME_MOVEMENT;
+    const canWalk = player.visible && !rolling && speed > 0 && distance <= MAX_FRAME_MOVEMENT;
     if (!canWalk) lastMotionAt = -Infinity;
     else if (distance > 0.12) {
       lastMotionAt = time;
@@ -122,7 +148,7 @@ export function attachHunterMovement(
     const renderY = player.y - bounce;
     const depth = player.depth;
 
-    const artworkKey = moving ? HUNTER_TORSO : HUNTER_ART;
+    const artworkKey = moving ? HUNTER_TORSO : HUNTER_READY;
     if (artwork.texture.key !== artworkKey) artwork.setTexture(artworkKey);
     artwork.setPosition(player.x, renderY)
       .setRotation(facing + sway)
@@ -134,6 +160,10 @@ export function attachHunterMovement(
     shadow.setPosition(player.x + 3, player.y + 20).setScale(1 - bounce * 0.026);
     shadow.setAlpha(player.alpha * (1 - bounce * 0.06));
     if (shadow.depth !== depth - 1) shadow.setDepth(depth - 1);
+    weapons.render({
+      x: player.x, y: renderY, rotation: facing + sway, width, height, depth,
+      alpha: player.alpha, visible: player.visible, tint: player.tintTopLeft,
+    }, time, weapon, reload, Math.sin(phase) * stride);
 
     legs.forEach(({ image, joint }, index) => {
       image.setVisible(moving);
@@ -166,9 +196,10 @@ export function attachHunterMovement(
     scene.events.off(Phaser.Scenes.Events.POST_UPDATE, sync);
     artwork.destroy();
     legs.forEach(({ image }) => image.destroy());
+    weapons.destroy();
   });
   sync(0);
-  return true;
+  return weapons;
 }
 
 function showStepDust(scene: Phaser.Scene, x: number, y: number, dx: number, dy: number): void {

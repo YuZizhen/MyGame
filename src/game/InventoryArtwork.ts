@@ -8,6 +8,8 @@ const GEAR = ["blade", "axe", "armor", "helm", "pistol", "rifle", "ammo", "backp
 const SUPPLIES = ["gem", "pouch", "ring", "scroll", "relic", "medkit", "repair", "bandage", "potion"] as const;
 const iconKey = (icon: InventoryIcon): string => `vault-item-${icon}`;
 
+export const weaponArtworkKey = iconKey;
+
 export function prepareInventoryArtwork(scene: Phaser.Scene): void {
   cropAtlas(scene, INVENTORY_ATLASES.gear, GEAR);
   cropAtlas(scene, INVENTORY_ATLASES.supplies, SUPPLIES);

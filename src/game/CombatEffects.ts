@@ -69,14 +69,16 @@ export function showImpact(scene: Phaser.Scene, origin: Point, direction: number
   });
 }
 
-export function showShot(scene: Phaser.Scene, origin: Point, end: Point, facing: number): void {
+export function showShot(scene: Phaser.Scene, origin: Point, end: Point, facing: number, weaponMuzzle?: Point): void {
   const shot = transient(scene, "shot", origin);
   const dx = end.x - origin.x;
   const dy = end.y - origin.y;
   const distance = Math.hypot(dx, dy);
   const muzzle = Math.min(22, distance * 0.5);
-  const startX = Math.cos(facing) * muzzle;
-  const startY = Math.sin(facing) * muzzle;
+  const useWeaponMuzzle = weaponMuzzle
+    && Math.hypot(weaponMuzzle.x - origin.x, weaponMuzzle.y - origin.y) < distance;
+  const startX = useWeaponMuzzle ? weaponMuzzle.x - origin.x : Math.cos(facing) * muzzle;
+  const startY = useWeaponMuzzle ? weaponMuzzle.y - origin.y : Math.sin(facing) * muzzle;
   shot.lineStyle(8, 0xdf6d2e, 0.26).lineBetween(startX, startY, dx, dy);
   shot.lineStyle(2, 0xffdda0, 0.87).lineBetween(startX, startY, dx, dy);
   shot.fillStyle(0xff9138, 0.36).fillCircle(startX, startY, 15);

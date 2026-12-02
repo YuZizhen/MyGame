@@ -180,6 +180,7 @@ export class GameScene extends Phaser.Scene {
   private enemyGroup!: Phaser.Physics.Arcade.Group;
   private player!: Phaser.Physics.Arcade.Sprite;
   private playerShadow!: Phaser.GameObjects.Ellipse;
+  private hunterArtwork?: ReturnType<typeof attachHunterMovement>;
   private playerLantern!: Phaser.GameObjects.Image;
   private controls!: ControlKeys;
   private mobs: MobState[] = [];
@@ -981,9 +982,18 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(-890).setScale(1.12).setAlpha(0.4);
     this.player = this.physics.add.sprite(startX, startY, "player").setDepth(6);
     this.player.setCircle(18, 23, 18).setCollideWorldBounds(true);
-    if (!attachHunterMovement(this, this.player, this.playerShadow, () => this.time.now < this.rollingUntil)) {
-      attachActorArtwork(this, this.player);
-    }
+    this.hunterArtwork = attachHunterMovement(this, this.player, this.playerShadow, () => {
+      const reload = this.reloadAction;
+      const progress = reload
+        ? Phaser.Math.Clamp((this.time.now - reload.startedAt) / (reload.completesAt - reload.startedAt), 0, 1)
+        : 0;
+      return {
+        rolling: this.time.now < this.rollingUntil,
+        weapon: this.selectedWeaponSlot === 2 ? this.loadout.rangedWeapon : this.loadout.weapon,
+        reload: Math.sin(progress * Math.PI),
+      };
+    });
+    if (!this.hunterArtwork) attachActorArtwork(this, this.player);
   }
 
   private createDropPackExitPortal(): void {
@@ -2070,6 +2080,7 @@ export class GameScene extends Phaser.Scene {
   private performMeleeAttack(time: number, weaponStats: WeaponStats): void {
     if (this.reloadAction || time < this.attackReadyAt || time < this.controlLockedUntil) return;
     this.attackReadyAt = time + weaponStats.attackIntervalMs;
+    this.hunterArtwork?.swing(time, this.loadout.weapon, this.selectedWeaponSlot === 2);
     this.game.events.emit("audio:event", "player.melee.swing");
 
     const range = 112;
@@ -2123,7 +2134,8 @@ export class GameScene extends Phaser.Scene {
       .filter((entry) => entry.distance <= range && entry.angle <= Phaser.Math.DegToRad(10) && this.hasLineOfSight(entry.mob.sprite.x, entry.mob.sprite.y))
       .sort((first, second) => first.distance - second.distance)[0];
     const end = target?.mob.sprite ?? this.shotTrailEnd(range);
-    showShot(this, this.player, end, Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y));
+    const muzzle = this.hunterArtwork?.shoot(time, weapon);
+    showShot(this, this.player, end, Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y), muzzle);
     this.game.events.emit("audio:event", "player.ranged.shot");
     if (target) {
       const critical = Math.random() < stats.critChance;
