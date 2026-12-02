@@ -96,7 +96,9 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
       placeArm(support, pose, shoulderPoint, rotation, Phaser.Math.Clamp(reach, 0.63, 1.3), pose.depth + 0.19);
       muzzle = weapon.visible ? weaponPoint(weapon, art.muzzle) : undefined;
     } else {
-      placeArm(support, pose, shoulderPoint, pose.rotation + 0.15 - stride * 0.17 - swingArc * 0.19, 1, pose.depth - 0.1);
+      // Tuck the far arm against the coat in melee, with a small counter-swing for balance.
+      const tuckedAngle = 2.33 - stride * 0.09 - swingArc * 0.13;
+      placeArm(support, pose, shoulderPoint, pose.rotation + tuckedAngle, 0.69, pose.depth - 0.1);
       muzzle = undefined;
     }
   };

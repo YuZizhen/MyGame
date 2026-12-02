@@ -216,6 +216,15 @@ try {
     const held = window.__ASHEN_GAME__.scene.getScene("GameScene").children.getByName("player-held-weapon");
     return held?.visible && held.texture.key === textureKey;
   }, key, { timeout: 3_000 });
+  const supportHandPose = async () => page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const arm = scene.children.getByName("player-support-arm");
+    const body = scene.children.getByName("player-artwork");
+    const { hand } = arm.frame.customData;
+    const x = arm.x - body.x + hand.x * arm.displayWidth * Math.cos(arm.rotation) - hand.y * arm.displayHeight * Math.sin(arm.rotation);
+    const y = arm.y - body.y + hand.x * arm.displayWidth * Math.sin(arm.rotation) + hand.y * arm.displayHeight * Math.cos(arm.rotation);
+    return { forward: x * Math.cos(body.rotation) + y * Math.sin(body.rotation), reach: Math.hypot(x, y) };
+  });
   await heldWeaponTexture("vault-item-blade");
   await page.mouse.move(914, 355);
   const starterSword = await page.evaluate(() => {
@@ -225,6 +234,8 @@ try {
     return sword;
   });
   await heldWeaponTexture("vault-item-axe");
+  const axeHand = await supportHandPose();
+  assert(axeHand.forward < -10 && axeHand.reach < 25, "The free hand should rest next to the body when holding an axe");
   await saveArtworkPreview("ashen-hunter-axe.png");
   await page.evaluate((sword) => {
     window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.weapon = sword;
@@ -351,6 +362,7 @@ try {
     return sidearm;
   });
   await heldWeaponTexture("vault-item-rifle");
+  assert((await supportHandPose()).forward > 15, "The support hand should still reach forward when holding a rifle");
   await saveArtworkPreview("ashen-hunter-rifle.png");
   await page.evaluate((sidearm) => {
     window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.rangedWeapon = sidearm;
