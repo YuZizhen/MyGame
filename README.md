@@ -37,6 +37,12 @@ npm run dev
 npm run build
 ```
 
+## GitHub Pages 发布
+
+在仓库的 **Settings → Pages → Build and deployment** 中将 **Source** 设为 **GitHub Actions**。推送到 `codex/container-system-hardening` 后，Pages 工作流会运行测试并发布 `dist/`。
+
+当前仓库的游玩地址是 [灰烬地穴](https://yuzizhen.github.io/MyGame/)。
+
 ## 操作
 
 | 按键 | 行为 |
