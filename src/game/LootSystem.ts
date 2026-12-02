@@ -1,6 +1,11 @@
 import type { ChestType, LootItem, LootRarity } from "./types";
 import type { AmmoType, MedicalStats, WeaponStats } from "../domain/loadout";
 
+export function rollEnemyChest(isElite: boolean, roll: number): "supply" | "reliquary" | undefined {
+  if (isElite) return roll < 0.08 ? "reliquary" : undefined;
+  return roll < 0.01 ? "supply" : undefined;
+}
+
 interface LootTemplate {
   id: string;
   name: string;

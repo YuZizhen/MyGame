@@ -968,6 +968,107 @@ try {
     return !scene.repairAction && armor.currentDurability === 15 && armor.maxDurability === 85
       && !scene.loadout.rig.pockets.some((pocket) => pocket.placements.some((entry) => entry.item.id === "patch"));
   });
+  await page.goto(`${BASE_URL}/?qa=chest`);
+  await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+  const patrolSetup = await page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const ordinary = scene.mobs.filter((mob) => !mob.dead && !mob.isBoss && mob.kind !== "brute");
+    const elite = scene.mobs.find((mob) => !mob.dead && mob.kind === "brute");
+    const tilePoint = (x, y) => ({ x: x * 64 + 32, y: y * 64 + 32 });
+    const floorAt = ({ x, y }) => scene.dungeon.tiles[Math.floor(y / 64) * scene.dungeon.width + Math.floor(x / 64)] === 1;
+    for (const mob of ordinary) {
+      const { x, y } = mob.patrol.home;
+      const room = scene.dungeon.rooms[mob.patrol.roomId];
+      const roomId = (point) => scene.roomAt(point.x, point.y)?.id;
+      const points = [];
+      for (let tileY = room.y - 1; tileY <= room.y + room.height; tileY += 1) {
+        for (let tileX = room.x - 1; tileX <= room.x + room.width; tileX += 1) {
+          const point = tilePoint(tileX, tileY);
+          const distance = Math.hypot(point.x - x, point.y - y);
+          if (distance > 128 && distance <= 256 && floorAt(point)) points.push(point);
+        }
+      }
+      const visibleFrom = (point) => {
+        scene.player.body.reset(point.x, point.y);
+        return scene.hasLineOfSight(x, y);
+      };
+      const outside = points.find((point) => roomId(point) === undefined && visibleFrom(point));
+      const blocked = points.find((point) => roomId(point) === room.id && !visibleFrom(point));
+      const inside = points.find((point) => roomId(point) === room.id && visibleFrom(point)
+        && scene.chests.every((chest) => Math.hypot(chest.container.x - point.x, chest.container.y - point.y) > 118));
+      if (outside && blocked && inside) {
+        for (const other of scene.mobs) {
+          if (other !== mob && other !== elite && !other.isBoss) other.sprite.disableBody(true, false);
+        }
+        scene.player.body.reset(outside.x, outside.y);
+        scene.updateEnemies(scene.time.now);
+        const ignoredCorridor = !mob.patrol.lastSeen;
+        scene.player.body.reset(blocked.x, blocked.y);
+        scene.updateEnemies(scene.time.now);
+        const ignoredWall = !mob.patrol.lastSeen;
+        scene.player.body.reset(inside.x, inside.y);
+        return { ignoredCorridor, ignoredWall, chestId: mob.patrol.chestId, eliteChestId: elite.patrol.chestId };
+      }
+    }
+    throw new Error("No patrol regression setup with a corridor, a wall, and a clear approach");
+  });
+  assert(patrolSetup.ignoredCorridor && patrolSetup.ignoredWall, "A small enemy acquired a target across a doorway or wall");
+  await page.waitForFunction((chestId) => {
+    const mob = window.__ASHEN_GAME__.scene.getScene("GameScene").mobs.find((candidate) => candidate.patrol?.chestId === chestId);
+    return mob.patrol.lastSeen && mob.patrol.trail.length > 0;
+  }, patrolSetup.chestId);
+  await page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const room = scene.dungeon.startRoom;
+    scene.player.body.reset((room.centerX + 0.5) * 64, (room.centerY + 0.5) * 64);
+  });
+  await page.waitForFunction((chestId) => {
+    const mob = window.__ASHEN_GAME__.scene.getScene("GameScene").mobs.find((candidate) => candidate.patrol?.chestId === chestId);
+    return !mob.patrol.lastSeen && !mob.patrol.returning
+      && Math.hypot(mob.sprite.x - mob.patrol.home.x, mob.sprite.y - mob.patrol.home.y) <= 8;
+  }, patrolSetup.chestId, { timeout: 5_000 });
+  const drop = await page.evaluate(({ chestId, eliteChestId }) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const mob = scene.mobs.find((candidate) => candidate.patrol?.chestId === chestId);
+    const elite = scene.mobs.find((candidate) => candidate.patrol?.chestId === eliteChestId);
+    scene.player.body.reset(mob.sprite.x, mob.sprite.y);
+    scene.checkRoomDiscovery();
+    const blockers = scene.chestBlockerGroup.getLength();
+    const random = Math.random;
+    try {
+      Math.random = () => 0;
+      scene.killMob(mob);
+      scene.killMob(mob);
+      scene.killMob(elite);
+    } finally {
+      Math.random = random;
+    }
+    const boxes = scene.chests.filter((chest) => chest.id === chestId);
+    return {
+      supply: boxes.length === 1 && boxes[0].type === "supply",
+      reliquary: scene.chests.some((chest) => chest.id === eliteChestId && chest.type === "reliquary"),
+      marker: scene.mapState.chests.some((marker) => marker.id === chestId && marker.discovered && !marker.opened),
+      blocksPath: scene.chestBlockerGroup.getLength() !== blockers,
+    };
+  }, patrolSetup);
+  assert(drop.supply && drop.reliquary && drop.marker && !drop.blocksPath,
+    `Enemy chest failed: ${JSON.stringify(drop)}`);
+  await page.keyboard.down("e");
+  await page.waitForFunction((chestId) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return scene.lootPanelOpen && scene.activeLootChest?.id === chestId;
+  }, patrolSetup.chestId, { timeout: 8_000 });
+  await page.keyboard.up("e");
+  await page.waitForFunction((chestId) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return scene.mapState.chests.some((marker) => marker.id === chestId && marker.opened)
+      && scene.activeLootChest?.revealedItemIds.size > 0;
+  }, patrolSetup.chestId, { timeout: 5_000 });
+  await page.keyboard.press("Digit1");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === 2);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
+
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=chest`);
     await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
@@ -1002,7 +1103,7 @@ try {
   assert(runtimeErrors.length === 0, `Browser runtime errors: ${runtimeErrors.join(" | ")}`);
 
   await context.close();
-  process.stdout.write("Browser regression: passed (including market categories, warehouse sale and repair, and raid armor repair)\n");
+  process.stdout.write("Browser regression: passed (including enemy patrols, chest drops, market, and armor repair)\n");
 } finally {
   try {
     if (browser) await browser.close();

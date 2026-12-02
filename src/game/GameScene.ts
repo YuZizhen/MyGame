@@ -41,7 +41,7 @@ import {
   type ProfileLoadStatus,
 } from "../profile/profileStore";
 import { generateDungeon } from "./DungeonGenerator";
-import { generateChestLoot, lootRevealDuration } from "./LootSystem";
+import { generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
 import type {
   ChestType,
   DungeonData,
@@ -62,11 +62,28 @@ const PLAYER_SPEED = 180;
 const PLAYER_MAX_HP = 100;
 const DEFAULT_VISION_RADIUS = 8;
 const BOSS_VISION_RADIUS = 13;
+const MOB_ALERT_RANGE = 4 * TILE_SIZE;
+const MOB_LEASH_RANGE = 7 * TILE_SIZE;
+const MOB_SIGHT_MEMORY_MS = 1500;
 const STARTER_WEAPON_STATS: WeaponStats = { kind: "melee", damage: 18, attackIntervalMs: 520, critChance: 0 };
 
 type MobKind = "scavenger" | "stalker" | "brute" | "boss";
 
-interface MobState {
+interface WorldPoint {
+  x: number;
+  y: number;
+}
+
+interface MobPatrol {
+  roomId: number;
+  home: WorldPoint;
+  chestId: string;
+  lastSeen?: WorldPoint & { until: number };
+  trail: WorldPoint[];
+  returning: boolean;
+}
+
+interface MobCombatState {
   sprite: Phaser.Physics.Arcade.Sprite;
   kind: MobKind;
   hp: number;
@@ -78,10 +95,12 @@ interface MobState {
   windup: number;
   nextAttackAt: number;
   windupEndsAt: number;
+  telegraph?: Phaser.GameObjects.Arc;
   avoidanceDirection: 1 | -1;
   dead: boolean;
-  isBoss: boolean;
 }
+
+type MobState = MobCombatState & ({ isBoss: true } | { isBoss: false; patrol: MobPatrol });
 
 interface ChestState {
   id: string;
@@ -1015,7 +1034,14 @@ export class GameScene extends Phaser.Scene {
         const preferredX = room.x + 2 + ((room.id * 7 + index * 4) % Math.max(1, room.width - 4));
         const preferredY = room.y + 2 + ((room.id * 3 + index * 5) % Math.max(1, room.height - 4));
         const tile = this.findWalkableRoomTile(room, preferredX, preferredY, 0, 4);
-        this.spawnMob(kind, (tile.x + 0.5) * TILE_SIZE, (tile.y + 0.5) * TILE_SIZE);
+        const home = { x: (tile.x + 0.5) * TILE_SIZE, y: (tile.y + 0.5) * TILE_SIZE };
+        this.spawnMob(kind, home.x, home.y, {
+          roomId: room.id,
+          home,
+          chestId: `chest_enemy_${room.id}_${index}`,
+          trail: [],
+          returning: false,
+        });
       }
     }
 
@@ -1099,12 +1125,17 @@ export class GameScene extends Phaser.Scene {
     return { x: room.centerX, y: room.centerY };
   }
 
-  private createChest(id: string, type: ChestType, roomId: number, x: number, y: number): ChestState {
-    this.chestBlockerGroup
-      .create(x, y + 10, "solid")
-      .setDisplaySize(86, 52)
-      .setAlpha(0)
-      .refreshBody();
+  private createChest(
+    id: string, type: ChestType, roomId: number, x: number, y: number,
+    enemyDropSeed?: number,
+  ): ChestState {
+    if (enemyDropSeed === undefined) {
+      this.chestBlockerGroup
+        .create(x, y + 10, "solid")
+        .setDisplaySize(86, 52)
+        .setAlpha(0)
+        .refreshBody();
+    }
     const color = type === "hidden" ? 0x5c3d68 : type === "reliquary" || type === "boss" ? 0x513c28 : 0x4a2f24;
     const metal = type === "hidden" ? 0xa56de2 : type === "boss" ? 0xe9a646 : 0x7e8a8d;
     const glow = this.add
@@ -1150,11 +1181,24 @@ export class GameScene extends Phaser.Scene {
       lid,
       lock,
       glow,
-      loot: generateChestLoot(id, type, roomId * 73 + 19),
+      loot: generateChestLoot(id, type, enemyDropSeed ?? roomId * 73 + 19),
       revealedItemIds: new Set<string>(),
       opened: false,
       searchDuration,
     };
+  }
+
+  private registerNewChest(chest: ChestState, discovered: boolean): void {
+    this.chests.push(chest);
+    this.mapState.chests.push({
+      id: chest.id,
+      tileX: Math.floor(chest.container.x / TILE_SIZE),
+      tileY: Math.floor(chest.container.y / TILE_SIZE),
+      discovered,
+      opened: false,
+      type: chest.type,
+    });
+    this.markMapDirty();
   }
 
   private updateChestSearch(time: number): boolean {
@@ -1727,7 +1771,9 @@ export class GameScene extends Phaser.Scene {
     };
   }
 
-  private spawnMob(kind: MobKind, x: number, y: number): MobState {
+  private spawnMob(kind: Exclude<MobKind, "boss">, x: number, y: number, patrol: MobPatrol): MobState;
+  private spawnMob(kind: "boss", x: number, y: number): MobState;
+  private spawnMob(kind: MobKind, x: number, y: number, patrol?: MobPatrol): MobState {
     const configuration = {
       scavenger: { hp: 45, speed: 112, damage: 9, range: 68, interval: 1250, windup: 350, scale: 1 },
       stalker: { hp: 34, speed: 145, damage: 7, range: 62, interval: 1000, windup: 240, scale: 1 },
@@ -1756,7 +1802,7 @@ export class GameScene extends Phaser.Scene {
       windupEndsAt: 0,
       avoidanceDirection: ((Math.floor(x / TILE_SIZE) + Math.floor(y / TILE_SIZE)) % 2 === 0 ? 1 : -1),
       dead: false,
-      isBoss: kind === "boss",
+      ...(patrol ? { isBoss: false, patrol } as const : { isBoss: true } as const),
     };
     this.mobs.push(mob);
     return mob;
@@ -2202,7 +2248,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   private killMob(mob: MobState): void {
+    if (mob.dead) return;
     mob.dead = true;
+    this.cancelMobWindup(mob);
     mob.sprite.setVelocity(0, 0);
     mob.sprite.disableBody(true, false);
     this.game.events.emit("audio:event", mob.isBoss ? "boss.defeated" : "combat.enemy.kill");
@@ -2210,6 +2258,15 @@ export class GameScene extends Phaser.Scene {
     if (mob.isBoss) {
       this.handleBossDefeated();
       return;
+    }
+
+    const chestType = rollEnemyChest(mob.kind === "brute", Math.random());
+    if (chestType) {
+      const { x, y } = mob.sprite;
+      const roomId = this.roomAt(x, y)?.id ?? mob.patrol.roomId;
+      const chest = this.createChest(mob.patrol.chestId, chestType, roomId, x, y, Phaser.Math.RND.integer());
+      this.registerNewChest(chest, this.exploredRooms.has(roomId));
+      this.spawnChestSparkles(chest);
     }
 
     this.tweens.add({
@@ -2222,6 +2279,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateEnemies(time: number): void {
+    const playerRoomId = this.roomAt(this.player.x, this.player.y)?.id;
     for (const mob of this.mobs) {
       if (mob.dead || !mob.sprite.active) continue;
       mob.sprite.setDepth(mob.sprite.y);
@@ -2232,38 +2290,98 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
 
-      const distance = Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
-      if (distance > 720) {
-        mob.sprite.setVelocity(0, 0);
-        continue;
-      }
-
-      const angle = Phaser.Math.Angle.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
-      mob.sprite.setRotation(angle);
-
-      if (mob.windupEndsAt > 0) {
-        mob.sprite.setVelocity(0, 0);
-        if (time >= mob.windupEndsAt) {
-          mob.windupEndsAt = 0;
-          if (Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y) <= mob.attackRange + 24) {
-            this.damagePlayer(mob.damage, mob.sprite.x, mob.sprite.y);
-          }
-        }
-        continue;
-      }
-
-      if (distance > mob.attackRange) {
-        const movementAngle = this.mobMovementAngle(mob, angle);
-        mob.sprite.setVelocity(Math.cos(movementAngle) * mob.speed, Math.sin(movementAngle) * mob.speed);
-      } else {
-        mob.sprite.setVelocity(0, 0);
-        if (time >= mob.nextAttackAt) {
-          mob.nextAttackAt = time + mob.attackInterval;
-          mob.windupEndsAt = time + mob.windup;
-          this.showEnemyTelegraph(mob);
-        }
-      }
+      this.updatePatrolMob(mob, time, playerRoomId);
     }
+  }
+
+  private updatePatrolMob(mob: MobState & { isBoss: false }, time: number, playerRoomId: number | undefined): void {
+    const { sprite, patrol } = mob;
+    const { x, y } = this.player;
+    const inHomeRoom = playerRoomId === patrol.roomId;
+    const withinLeash = (inHomeRoom || playerRoomId === undefined)
+      && Phaser.Math.Distance.Between(patrol.home.x, patrol.home.y, x, y) <= MOB_LEASH_RANGE
+      && Phaser.Math.Distance.Between(patrol.home.x, patrol.home.y, sprite.x, sprite.y) <= MOB_LEASH_RANGE;
+    const distance = Phaser.Math.Distance.Between(sprite.x, sprite.y, x, y);
+    const canSeePlayer = !patrol.returning && withinLeash
+      && (patrol.lastSeen ? distance <= MOB_LEASH_RANGE : inHomeRoom && distance <= MOB_ALERT_RANGE)
+      && this.hasLineOfSight(sprite.x, sprite.y);
+
+    if (canSeePlayer) {
+      if (!patrol.lastSeen) this.showFloatingText(sprite.x, sprite.y - 40, mob.kind === "brute" ? "精英 ！" : "！", "#f4bd6c");
+      patrol.lastSeen = { x, y, until: time + MOB_SIGHT_MEMORY_MS };
+    }
+    const target = patrol.lastSeen;
+    if (patrol.returning || (target && (!withinLeash || time >= target.until))) {
+      patrol.lastSeen = undefined;
+      this.cancelMobWindup(mob);
+      this.returnPatrolMob(mob);
+      return;
+    }
+    if (!target) {
+      sprite.setVelocity(0, 0);
+      return;
+    }
+
+    // Keep waypoints the body actually reached so it can retrace turns around walls.
+    const lastStep = patrol.trail.at(-1) ?? patrol.home;
+    if (Phaser.Math.Distance.Between(sprite.x, sprite.y, lastStep.x, lastStep.y) >= TILE_SIZE / 2) {
+      const previousStep = patrol.trail.findIndex((step) => Phaser.Math.Distance.Between(sprite.x, sprite.y, step.x, step.y) < TILE_SIZE / 4);
+      if (previousStep >= 0) patrol.trail.length = previousStep + 1;
+      else patrol.trail.push({ x: sprite.x, y: sprite.y });
+    }
+
+    const angle = Phaser.Math.Angle.Between(sprite.x, sprite.y, target.x, target.y);
+    sprite.setRotation(angle);
+    if (mob.windupEndsAt > 0) {
+      sprite.setVelocity(0, 0);
+      if (time >= mob.windupEndsAt) {
+        this.cancelMobWindup(mob);
+        if (canSeePlayer && distance <= mob.attackRange + 24) this.damagePlayer(mob.damage, sprite.x, sprite.y);
+      }
+      return;
+    }
+
+    const stopDistance = canSeePlayer ? mob.attackRange : 8;
+    if (Phaser.Math.Distance.Between(sprite.x, sprite.y, target.x, target.y) > stopDistance) {
+      const movementAngle = this.mobMovementAngle(mob, angle);
+      sprite.setVelocity(Math.cos(movementAngle) * mob.speed, Math.sin(movementAngle) * mob.speed);
+      return;
+    }
+    sprite.setVelocity(0, 0);
+    if (canSeePlayer && time >= mob.nextAttackAt) {
+      mob.nextAttackAt = time + mob.attackInterval;
+      mob.windupEndsAt = time + mob.windup;
+      this.showEnemyTelegraph(mob);
+    }
+  }
+
+  private returnPatrolMob(mob: MobState & { isBoss: false }): void {
+    const { sprite, patrol } = mob;
+    patrol.returning = true;
+    while (patrol.trail.length > 0) {
+      const step = patrol.trail[patrol.trail.length - 1];
+      if (Phaser.Math.Distance.Between(sprite.x, sprite.y, step.x, step.y) > 8) break;
+      patrol.trail.pop();
+    }
+    const step = patrol.trail.at(-1) ?? patrol.home;
+    const distance = Phaser.Math.Distance.Between(sprite.x, sprite.y, step.x, step.y);
+    if (distance <= 8) {
+      sprite.setVelocity(0, 0);
+      patrol.returning = false;
+      return;
+    }
+    const angle = Phaser.Math.Angle.Between(sprite.x, sprite.y, step.x, step.y);
+    const movementAngle = sprite.body?.blocked.none ? angle : this.mobMovementAngle(mob, angle);
+    sprite.setRotation(movementAngle);
+    sprite.setVelocity(Math.cos(movementAngle) * mob.speed, Math.sin(movementAngle) * mob.speed);
+  }
+
+  private cancelMobWindup(mob: MobState): void {
+    mob.windupEndsAt = 0;
+    if (!mob.telegraph) return;
+    this.tweens.killTweensOf(mob.telegraph);
+    mob.telegraph.destroy();
+    mob.telegraph = undefined;
   }
 
   private mobMovementAngle(mob: MobState, targetAngle: number): number {
@@ -2324,12 +2442,16 @@ export class GameScene extends Phaser.Scene {
       .setStrokeStyle(3, 0xd94a45, 0.85)
       .setDepth(mob.sprite.y - 1)
       .setScale(0.55);
+    mob.telegraph = warning;
     this.tweens.add({
       targets: warning,
       scale: 1,
       alpha: 0.5,
       duration: mob.windup,
-      onComplete: () => warning.destroy(),
+      onComplete: () => {
+        warning.destroy();
+        mob.telegraph = undefined;
+      },
     });
   }
 
@@ -2495,14 +2617,20 @@ export class GameScene extends Phaser.Scene {
       this.mapState.playerTileY = tileY;
       this.markMapDirty();
     }
-    const room = this.dungeon.rooms.find(
+    const room = this.roomAt(this.player.x, this.player.y);
+    if (room && !this.exploredRooms.has(room.id)) this.discoverRoom(room);
+  }
+
+  private roomAt(x: number, y: number): DungeonRoom | undefined {
+    const tileX = Math.floor(x / TILE_SIZE);
+    const tileY = Math.floor(y / TILE_SIZE);
+    return this.dungeon.rooms.find(
       (candidate) =>
         tileX >= candidate.x &&
         tileX < candidate.x + candidate.width &&
         tileY >= candidate.y &&
         tileY < candidate.y + candidate.height,
     );
-    if (room && !this.exploredRooms.has(room.id)) this.discoverRoom(room);
   }
 
   private discoverRoom(room: DungeonRoom): void {
@@ -2607,16 +2735,7 @@ export class GameScene extends Phaser.Scene {
       exitY + 35,
     );
     bossChest.container.setDepth(exitY + 35);
-    this.chests.push(bossChest);
-    this.mapState.chests.push({
-      id: bossChest.id,
-      tileX: Math.floor(bossChest.container.x / TILE_SIZE),
-      tileY: Math.floor(bossChest.container.y / TILE_SIZE),
-      discovered: true,
-      opened: false,
-      type: "boss",
-    });
-    this.markMapDirty();
+    this.registerNewChest(bossChest, true);
 
     this.time.delayedCall(1500, () => {
       this.tweens.add({ targets: this.cameras.main, zoom: 1, duration: 1000, ease: "Sine.easeInOut" });

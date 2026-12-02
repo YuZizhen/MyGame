@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { generateChestLoot, lootRevealDuration } from "./LootSystem";
+import { generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
+
+it("drops supply boxes below 1% and elite boxes below 8%", () => {
+  expect(rollEnemyChest(false, 0.0099)).toBe("supply");
+  expect(rollEnemyChest(false, 0.01)).toBeUndefined();
+  expect(rollEnemyChest(true, 0.0799)).toBe("reliquary");
+  expect(rollEnemyChest(true, 0.08)).toBeUndefined();
+});
 
 describe("generateChestLoot", () => {
   it("reserves red cargo for the boss chest", () => {
