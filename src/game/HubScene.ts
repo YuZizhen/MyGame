@@ -321,7 +321,15 @@ export class HubScene extends Phaser.Scene {
     const products = MARKET_CATALOG.filter((product) => MARKET_CATEGORIES[this.marketCategory].matches(product.item));
     const selected = products.find((product) => product.sku === this.selectedSku) ?? products[0];
     if (selected) this.selectedSku = selected.sku;
-    products.forEach((product, index) => this.drawCatalogRow(product, 246, 176 + index * 58, 638, 50, product === selected));
+    const columns = Phaser.Math.Clamp(products.length, 1, 3);
+    const gap = 14;
+    const cardWidth = (638 - (columns - 1) * gap) / columns;
+    const cardHeight = products.length > columns ? 238 : 326;
+    products.forEach((product, index) => {
+      const x = 246 + (index % columns) * (cardWidth + gap);
+      const y = 176 + Math.floor(index / columns) * (cardHeight + gap);
+      this.drawCatalogCard(product, x, y, cardWidth, cardHeight, product === selected);
+    });
     this.drawPurchaseDetail(selected);
   }
 
@@ -346,21 +354,48 @@ export class HubScene extends Phaser.Scene {
     });
   }
 
-  private drawCatalogRow(product: MarketCatalogItem, x: number, y: number, width: number, height: number, selected: boolean): void {
-    const item = { ...product.item, id: `catalog:${product.sku}` } as ItemInstance;
-    const row = this.add.rectangle(x, y, width, height, selected ? 0x1b292f : 0x10181c, 1)
-      .setOrigin(0).setStrokeStyle(1, selected ? 0xd3923c : 0x273138, 0.9).setDepth(4).setInteractive({ useHandCursor: true });
-    row.on(Phaser.Input.Events.POINTER_DOWN, () => {
+  private drawCatalogCard(product: MarketCatalogItem, x: number, y: number, width: number, height: number, selected: boolean): void {
+    const item = product.item;
+    const accent = this.rarityColor(item.rarity);
+    const restingFill = selected ? 0x1b282c : 0x131d22;
+    const card = this.add.rectangle(x, y, width, height, restingFill)
+      .setName(`market-card:${product.sku}`).setOrigin(0)
+      .setStrokeStyle(selected ? 2 : 1, selected ? 0xd4a067 : 0x38464c, 0.95)
+      .setDepth(4).setInteractive({ useHandCursor: true });
+    card.on(Phaser.Input.Events.POINTER_OVER, () => card.setFillStyle(0x233237));
+    card.on(Phaser.Input.Events.POINTER_OUT, () => card.setFillStyle(restingFill));
+    card.on(Phaser.Input.Events.POINTER_DOWN, () => {
       this.selectedSku = product.sku;
       this.notice = "";
       this.render();
     });
-    this.objects.push(row);
-    this.drawItemIcon(item, x + 30, y + height / 2, 0.42);
-    this.addText(x + 58, y + 9, item.name, { fontSize: "13px", fontStyle: "bold", color: "#e0e6e7" });
-    const suffix = item.quantity !== undefined ? ` · ${item.quantity}/${item.maxQuantity ?? 60} 发` : item.medicalStats ? ` · ${item.medicalStats.useTimeMs / 1000}秒` : "";
-    this.addText(x + 58, y + 29, `${item.width}×${item.height}${suffix}`, { fontSize: "10px", color: "#7f8c91" });
-    this.addText(x + width - 18, y + 15, `${product.price} 币`, { fontFamily: MONO, fontSize: "14px", fontStyle: "bold", color: "#e4b45e" }).setOrigin(1, 0);
+    this.objects.push(card);
+
+    const footerY = y + height - 79;
+    const artX = x + width / 2;
+    const artY = (y + footerY) / 2;
+    const frame = this.add.graphics().setDepth(5);
+    frame.fillStyle(0x080f13, 0.42).fillRoundedRect(x + 11, y + 11, width - 22, footerY - y - 20, 7);
+    const glowRadius = Math.min(width, footerY - y) * 0.43;
+    for (let band = 4; band > 0; band -= 1) {
+      frame.fillStyle(accent, 0.035).fillCircle(artX, artY, glowRadius * band / 4);
+    }
+    frame.fillStyle(0x0c1418, 0.75).fillRect(x + 2, footerY, width - 4, height - (footerY - y) - 2);
+    frame.lineStyle(1, accent, 0.43).lineBetween(x + 12, footerY, x + width - 12, footerY);
+    frame.fillStyle(accent, 0.92).fillRect(x + 13, y + 13, 25, 2);
+    this.objects.push(frame);
+
+    const artwork = addInventoryIcon(this, inventoryIcon(item), artX, artY, width - 56, footerY - y - 58, 6);
+    if (artwork) this.objects.push(artwork);
+    else this.drawItemIcon({ ...item, id: `catalog:${product.sku}` }, artX, artY, 1.4);
+
+    this.addText(x + 15, footerY + 10, item.name, { fontSize: "16px", fontStyle: "bold", color: "#e0e6e7" });
+    const size = `${item.width}×${item.height}`;
+    const spec = item.quantity === undefined ? size : `${size} · ${item.quantity} 发`;
+    this.addText(x + 15, y + height - 16, spec, { fontSize: "12px", color: "#9facb0" }).setOrigin(0, 1);
+    this.addText(x + width - 15, y + height - 15, `${product.price} 币`, {
+      fontFamily: MONO, fontSize: "18px", fontStyle: "bold", color: "#f0c37a",
+    }).setOrigin(1, 1).setName(`market-price:${product.sku}`);
   }
 
   private drawItemDetail(item: ItemInstance | undefined): void {

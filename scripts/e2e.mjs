@@ -919,6 +919,21 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").selectedSku === "scout_armor");
   await clickGamePoint(823, 135);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").selectedSku === "patch_kit");
+  assert(await page.evaluate(() => {
+    const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
+    const first = hub.children.getByName("market-card:patch_kit");
+    const second = hub.children.getByName("market-card:forge_kit");
+    const price = hub.children.getByName("market-price:patch_kit");
+    return first?.height >= 240 && second?.x > first.x + first.width && second?.y === first.y
+      && price?.originX === 1 && price?.originY === 1
+      && price.x === first.x + first.width - 15 && price.y === first.y + first.height - 15
+      && hub.children.list.some((object) => object.name === "vault-item-repair" && object.displayHeight >= 120);
+  }), "The market should show large illustrated cards with a bottom-right price");
+  await clickGamePoint(724, 278);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").selectedSku === "forge_kit");
+  await clickGamePoint(400, 278);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").selectedSku === "patch_kit");
+  await saveArtworkPreview("ashen-market-cards.png");
   await clickGamePoint(1088, 450);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.warehouse.some((item) => item.repairStats));
 
