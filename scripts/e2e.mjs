@@ -132,6 +132,8 @@ try {
 
   await page.goto(`${BASE_URL}/?seed=20261119`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HubScene"));
+  assert(await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.credits === 2_000),
+    "A fresh profile did not start with 2,000 credits");
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     const labels = hub.objects.filter((object) => typeof object.text === "string").map((object) => object.text);
@@ -152,7 +154,7 @@ try {
   await clickGamePoint(1_060, 451);
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
-    return hub.profile.credits === 5 && hub.profile.warehouse.some((item) => item.definitionId === "service_pistol");
+    return hub.profile.credits === 1_905 && hub.profile.warehouse.some((item) => item.definitionId === "service_pistol");
   });
   await page.keyboard.press("Digit2");
   await page.waitForFunction(() => {

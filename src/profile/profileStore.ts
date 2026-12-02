@@ -232,7 +232,7 @@ export function createDefaultProfile(): PlayerProfile {
     revision: 0,
     successfulExtractions: 0,
     totalExtractedValue: 0,
-    credits: 100,
+    credits: 2_000,
     processedExtractionIds: [],
     processedTransactionIds: [],
     preparedItemIds: [],

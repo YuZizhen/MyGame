@@ -146,7 +146,7 @@ function populatedLoadout(): LoadoutState {
 describe("profile persistence", () => {
   it("round-trips a versioned profile through the write-ahead key", () => {
     const storage = new MemoryStorage();
-    const profile = { ...createDefaultProfile(), revision: 3 };
+    const profile = { ...createDefaultProfile(), revision: 3, credits: 0 };
 
     expect(saveProfile(storage, profile)).toBe(true);
     expect(storage.values.has(PROFILE_TEMP_KEY)).toBe(false);
@@ -384,7 +384,7 @@ describe("warehouse trading", () => {
 
   it("commits a sale atomically and cannot sell the same item twice", () => {
     const storage = new MemoryStorage();
-    saveProfile(storage, { ...createDefaultProfile(), warehouse: [item("sell-once", 80)] });
+    saveProfile(storage, { ...createDefaultProfile(), credits: 100, warehouse: [item("sell-once", 80)] });
 
     const first = commitWarehouseSale(storage, "sell-once");
     const repeated = commitWarehouseSale(storage, "sell-once");
