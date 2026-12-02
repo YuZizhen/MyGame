@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { repairArmor } from "../domain/armor";
 import {
   containerCapacity,
@@ -57,6 +58,7 @@ const DEFAULT_HUD: HudState = {
 };
 
 const LOOT_HINT = "物品会自动逐件搜索 · 单击查看 / 双击拾取 · 拖动指定格位 · E/Tab/Esc关闭";
+const LOADOUT_HINT = "单击查看详情 · 拖拽整理 · Shift 点击旋转 · E/Tab/Esc关闭";
 
 interface LoadoutDropZone {
   container: StoredContainerSlot;
@@ -609,15 +611,20 @@ export class HudScene extends Phaser.Scene {
 
     this.lootGraphics.setVisible(true);
     this.lootGraphics.fillStyle(0x030506, 0.88).fillRect(0, 0, 1280, 720);
-    this.lootGraphics.fillStyle(0x0b1116, 0.97).fillRoundedRect(86, 58, 1108, 600, 20);
-    this.lootGraphics.lineStyle(2, 0x566167, 0.72).strokeRoundedRect(86, 58, 1108, 600, 20);
-    this.lootGraphics.fillStyle(0x111920, 1).fillRoundedRect(110, 130, 320, 458, 14);
+    this.lootGraphics.fillStyle(0x0b1216, 0.98).fillRoundedRect(86, 58, 1108, 600, 20);
+    this.lootGraphics.lineStyle(2, 0x806849, 0.8).strokeRoundedRect(86, 58, 1108, 600, 20);
+    this.lootGraphics.lineStyle(1, 0x3e3931, 0.9).lineBetween(113, 120, 1167, 120);
+    this.lootGraphics.fillStyle(0x111a20, 1).fillRoundedRect(110, 130, 320, 458, 14);
     this.lootGraphics.fillStyle(0x111920, 1).fillRoundedRect(452, 130, 718, 458, 14);
     this.lootGraphics.lineStyle(1, 0x344148, 0.9).strokeRoundedRect(110, 130, 320, 458, 14);
     this.lootGraphics.strokeRoundedRect(452, 130, 718, 458, 14);
+    for (const [x, y, dx, dy] of [[101, 73, 1, 1], [1179, 73, -1, 1], [101, 643, 1, -1], [1179, 643, -1, -1]]) {
+      this.lootGraphics.lineStyle(2, 0xbf9461, 0.65)
+        .beginPath().moveTo(x, y + dy * 14).lineTo(x, y).lineTo(x + dx * 14, y).strokePath();
+    }
 
     this.lootTitle.setText(state.chestId ? `${state.chestName ?? "宝箱"} · 搜刮` : "行囊整理").setVisible(true);
-    this.lootHint.setText(LOOT_HINT).setColor("#aeb9bc").setVisible(true);
+    this.lootHint.setText(state.chestId ? LOOT_HINT : LOADOUT_HINT).setColor("#aeb9bc").setVisible(true);
     const closeButton = this.add
       .text(1150, 78, "关闭  E / Esc / Tab  ×", {
         fontFamily: "Microsoft YaHei, sans-serif",
@@ -648,7 +655,7 @@ export class HudScene extends Phaser.Scene {
         150,
         state.chestId
           ? `箱内物品 ${state.chestItems.length}${unknownItemCount > 0 ? ` · 未搜索 ${unknownItemCount}` : " · 已全部识别"}`
-          : "当前没有打开的容器",
+          : loadout.backpack ? "已装备背包" : "当前未装备背包",
         {
         fontFamily: "Microsoft YaHei, sans-serif",
         fontSize: "18px",
@@ -664,6 +671,8 @@ export class HudScene extends Phaser.Scene {
       })
       .setDepth(102);
     this.lootObjects.push(leftHeading, rightHeading);
+
+    if (!state.chestId && loadout.backpack) this.drawBackpackPreview(loadout.backpack);
 
     state.chestItems.slice(0, 5).forEach((item, index) => {
       const x = 132;
@@ -695,13 +704,26 @@ export class HudScene extends Phaser.Scene {
     this.drawItemDetail(state);
   }
 
+  private drawBackpackPreview(backpack: ContainerState): void {
+    const portrait = addInventoryIcon(this, "backpack", 270, 354, 222, 269, 103);
+    if (!portrait) return;
+    const panel = this.add.graphics().setDepth(102);
+    panel.fillStyle(0x0b1216, 0.85).fillRoundedRect(132, 190, 276, 353, 10);
+    panel.lineStyle(1, 0x7a6144, 0.75).strokeRoundedRect(132, 190, 276, 353, 10);
+    panel.lineBetween(153, 478, 387, 478);
+    const caption = this.add.text(270, 505, `${backpack.name} · ${containerUsedCells(backpack)}/${containerCapacity(backpack)} 格`, {
+      fontFamily: "Microsoft YaHei, sans-serif", fontSize: "14px", color: "#d5c0a1",
+    }).setOrigin(0.5).setDepth(103);
+    this.lootObjects.push(panel, portrait, caption);
+  }
+
   private handleLootMessage(message: string): void {
     if (!this.lootHint.visible) return;
     const version = ++this.lootMessageVersion;
     this.lootHint.setText(message).setColor("#f2d399");
     this.time.delayedCall(1800, () => {
       if (version !== this.lootMessageVersion || !this.lootHint.visible) return;
-      this.lootHint.setText(LOOT_HINT).setColor("#aeb9bc");
+      this.lootHint.setText(this.lootState?.chestId ? LOOT_HINT : LOADOUT_HINT).setColor("#aeb9bc");
     });
   }
 
@@ -1209,8 +1231,10 @@ export class HudScene extends Phaser.Scene {
       }),
       { width: 1, height: 1 },
     );
+    const portrait = addInventoryIcon(this, containerSlot, originX + 13, originY - 13, 25, 24, 103);
+    if (portrait) this.lootObjects.push(portrait);
     const heading = this.add
-      .text(originX, originY - 24, `${roleLabel} · ${container.name}`, {
+      .text(originX + (portrait ? 32 : 0), originY - 24, `${roleLabel} · ${container.name}`, {
         fontFamily: "Microsoft YaHei, sans-serif",
         fontSize: "16px",
         color: "#d8dedf",
@@ -1242,10 +1266,15 @@ export class HudScene extends Phaser.Scene {
       for (let y = 0; y < pocket.definition.height; y += 1) {
         for (let x = 0; x < pocket.definition.width; x += 1) {
           if (pocket.definition.mask && pocket.definition.mask[y]?.[x] !== true) continue;
-          this.lootGraphics.fillStyle(pocket.definition.quickAccess ? 0x131d21 : 0x0b1115, 1);
-          this.lootGraphics.fillRoundedRect(pocketX + x * cell, pocketY + y * cell, cell - 4, cell - 4, 5);
-          this.lootGraphics.lineStyle(1, pocket.definition.quickAccess ? 0x8a653c : 0x2b373d, 0.85);
-          this.lootGraphics.strokeRoundedRect(pocketX + x * cell, pocketY + y * cell, cell - 4, cell - 4, 5);
+          const cellX = pocketX + x * cell;
+          const cellY = pocketY + y * cell;
+          const quick = pocket.definition.quickAccess;
+          this.lootGraphics.fillStyle(quick ? 0x1b2021 : 0x0d151a, 1);
+          this.lootGraphics.fillRoundedRect(cellX, cellY, cell - 4, cell - 4, 5);
+          this.lootGraphics.lineStyle(1, quick ? 0x866443 : 0x303e46, 0.84);
+          this.lootGraphics.strokeRoundedRect(cellX, cellY, cell - 4, cell - 4, 5);
+          this.lootGraphics.lineStyle(1, quick ? 0xc49b68 : 0x526771, 0.35);
+          this.lootGraphics.lineBetween(cellX + 5, cellY + 3, cellX + cell - 9, cellY + 3);
         }
       }
       for (const placement of pocket.placements) {
@@ -1255,10 +1284,17 @@ export class HudScene extends Phaser.Scene {
         const width = size.width * cell - 4;
         const height = size.height * cell - 4;
         const rarity = placement.item.rarity ?? "common";
-        this.lootGraphics.fillStyle(0x182229, 0.98).fillRoundedRect(x, y, width, height, 7);
-        this.lootGraphics.lineStyle(3, this.rarityColor(rarity), 0.95).strokeRoundedRect(x, y, width, height, 7);
-        const icon = this.add.graphics().setDepth(103);
-        this.drawLootIcon(icon, placement.item, x + width / 2, y + height / 2, Math.min(0.9, Math.min(width, height) / 56));
+        const accent = this.rarityColor(rarity);
+        this.lootGraphics.fillStyle(0x162128, 1).fillRoundedRect(x, y, width, height, 6);
+        this.lootGraphics.fillStyle(accent, 0.12).fillRoundedRect(x + 1, y + 1, width - 2, height - 2, 5);
+        this.lootGraphics.lineStyle(1.5, accent, 0.83).strokeRoundedRect(x, y, width, height, 6);
+        this.lootGraphics.fillStyle(accent, 0.8).fillRect(x + 5, y + 4, 12, 2);
+        const artwork = addInventoryIcon(this, inventoryIcon(placement.item), x + width / 2, y + height / 2,
+          width - 9, height - 9, 103, placement.rotated ? Math.PI / 2 : 0);
+        const icon = artwork ?? this.add.graphics().setDepth(103);
+        if (icon instanceof Phaser.GameObjects.Graphics) {
+          this.drawLootIcon(icon, placement.item, x + width / 2, y + height / 2, Math.min(0.9, Math.min(width, height) / 56));
+        }
         if (placement.item.quantity !== undefined) {
           const badge = this.add.text(x + width - 6, y + height - 5, `×${placement.item.quantity}`, {
             fontFamily: "Consolas, monospace", fontSize: "13px", fontStyle: "bold", color: "#f2f5f5",
@@ -1314,6 +1350,7 @@ export class HudScene extends Phaser.Scene {
           grabCellX = Phaser.Math.Clamp(Math.floor((pressX - x) / cell), 0, size.width - 1);
           grabCellY = Phaser.Math.Clamp(Math.floor((pressY - y) / cell), 0, size.height - 1);
           hitArea.setDepth(130).setFillStyle(this.rarityColor(rarity), 0.25);
+          artwork?.setDepth(131);
           this.game.events.emit("loadout:drag-state", true);
         });
         hitArea.on(
@@ -1322,11 +1359,13 @@ export class HudScene extends Phaser.Scene {
             if (!dragged) return;
             if (this.input.manager.pointers.filter((activePointer) => activePointer.isDown).length > 1) {
               hitArea.setPosition(x, y).setDepth(104).setFillStyle(0xffffff, 0.001).setStrokeStyle();
+              artwork?.setPosition(x + width / 2, y + height / 2).setDepth(103);
               dragged = false;
               this.game.events.emit("loadout:drag-state", false);
               return;
             }
             hitArea.setPosition(dragX, dragY);
+            artwork?.setPosition(dragX + width / 2, dragY + height / 2);
             const destination = this.resolveLoadoutDrop(pointer.x, pointer.y, grabCellX, grabCellY);
             const preview = destination
               ? moveStoredItemToPosition(
@@ -1347,6 +1386,7 @@ export class HudScene extends Phaser.Scene {
           const destination = this.resolveLoadoutDrop(pointer.x, pointer.y, grabCellX, grabCellY);
           const cancelled = pointer.event?.type === "touchcancel" || pointer.event?.type === "pointercancel";
           hitArea.setPosition(x, y).setDepth(104).setFillStyle(0xffffff, 0.001).setStrokeStyle();
+          artwork?.setPosition(x + width / 2, y + height / 2).setDepth(103);
           dragged = false;
           if (!cancelled && destination) {
             this.game.events.emit("loadout:item-drop", {
@@ -1392,6 +1432,11 @@ export class HudScene extends Phaser.Scene {
     centerY: number,
     scale: number,
   ): void {
+    const artwork = addInventoryIcon(this, inventoryIcon(item), centerX, centerY, 66 * scale, 66 * scale, graphics.depth);
+    if (artwork) {
+      this.lootObjects.push(artwork);
+      return;
+    }
     const rarity = this.rarityColor(item.rarity ?? "common");
     graphics.fillStyle(0x05080a, 0.55).fillEllipse(centerX + 3, centerY + 8, 42 * scale, 15 * scale);
     graphics.lineStyle(3 * scale, rarity, 0.9);

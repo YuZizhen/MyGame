@@ -1,5 +1,7 @@
 # 灰烬地穴 · 遗迹入口风格
 
+行囊、装备与补给图集见 [INVENTORY-ART.md](INVENTORY-ART.md)。
+
 这批素材通过内置 ImageGen 生成，以游戏前厅的遗迹入口图（`src/assets/vault-art/entrance.jpg`）为统一风格参考。透明角色与建筑 PNG 保留 alpha，地表材质用 JPEG。上一版素材仍留在版本库中。
 
 - `src/assets/vault-art/actors-v2.png` — 铁誓猎人与三类普通敌人。

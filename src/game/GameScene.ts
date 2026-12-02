@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { showBossShockwave, showImpact, showShot, showSweep } from "./CombatEffects";
 import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
 import { dressVaultWalls } from "./VaultScenery";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
@@ -2021,21 +2022,7 @@ export class GameScene extends Phaser.Scene {
 
     const range = 112;
     const halfArc = Phaser.Math.DegToRad(54);
-    const slash = this.add.graphics().setDepth(this.player.y + 2);
-    slash.fillStyle(0xf0c47c, 0.28);
-    slash.slice(this.player.x, this.player.y, range, this.facing - halfArc, this.facing + halfArc, false);
-    slash.fillPath();
-    slash.lineStyle(4, 0xffdba0, 0.82);
-    slash.beginPath();
-    slash.arc(this.player.x, this.player.y, range, this.facing - halfArc, this.facing + halfArc, false);
-    slash.strokePath();
-    this.tweens.add({
-      targets: slash,
-      alpha: 0,
-      duration: 180,
-      ease: "Quad.easeOut",
-      onComplete: () => slash.destroy(),
-    });
+    showSweep(this, this.player, { radius: range, facing: this.facing, spread: halfArc });
 
     let hits = 0;
     for (const mob of this.mobs) {
@@ -2047,6 +2034,7 @@ export class GameScene extends Phaser.Scene {
       if (difference > halfArc) continue;
       const critical = Math.random() < weaponStats.critChance;
       const baseDamage = mob.isBoss ? weaponStats.damage * (5 / 6) : weaponStats.damage;
+      showImpact(this, mob.sprite, targetAngle, critical ? "critical" : "hit");
       this.damageMob(mob, Math.round(baseDamage * (critical ? 1.5 : 1)), critical);
       hits += 1;
     }
@@ -2082,17 +2070,33 @@ export class GameScene extends Phaser.Scene {
       }))
       .filter((entry) => entry.distance <= range && entry.angle <= Phaser.Math.DegToRad(10) && this.hasLineOfSight(entry.mob.sprite.x, entry.mob.sprite.y))
       .sort((first, second) => first.distance - second.distance)[0];
-    const endX = target?.mob.sprite.x ?? this.player.x + Math.cos(this.facing) * range;
-    const endY = target?.mob.sprite.y ?? this.player.y + Math.sin(this.facing) * range;
-    const tracer = this.add.graphics().setDepth(this.player.y + 2);
-    tracer.lineStyle(3, 0xf3cf83, 0.9).lineBetween(this.player.x, this.player.y, endX, endY);
-    this.tweens.add({ targets: tracer, alpha: 0, duration: 90, onComplete: () => tracer.destroy() });
+    const end = target?.mob.sprite ?? this.shotTrailEnd(range);
+    showShot(this, this.player, end, Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y));
     this.game.events.emit("audio:event", "player.ranged.shot");
     if (target) {
       const critical = Math.random() < stats.critChance;
+      showImpact(this, target.mob.sprite, this.facing, critical ? "critical" : "hit");
       this.damageMob(target.mob, Math.round(stats.damage * (critical ? 1.5 : 1)), critical);
     }
     this.emitHudState();
+  }
+
+  private shotTrailEnd(range: number): { x: number; y: number } {
+    const cos = Math.cos(this.facing);
+    const sin = Math.sin(this.facing);
+    const steps = Math.max(1, Math.ceil(range / 12));
+    for (let step = 1; step <= steps; step += 1) {
+      const distance = range * step / steps;
+      const x = this.player.x + cos * distance;
+      const y = this.player.y + sin * distance;
+      const column = Math.floor(x / TILE_SIZE);
+      const row = Math.floor(y / TILE_SIZE);
+      if (x < 0 || y < 0 || x >= this.worldWidth || y >= this.worldHeight
+        || this.dungeon.tiles[row * this.dungeon.width + column] !== 1) {
+        return { x, y };
+      }
+    }
+    return { x: this.player.x + cos * range, y: this.player.y + sin * range };
   }
 
   private hasLineOfSight(targetX: number, targetY: number): boolean {
@@ -2339,6 +2343,8 @@ export class GameScene extends Phaser.Scene {
     if (equipped?.armorStats) {
       const hit = absorbArmorDamage(equipped.armorStats, amount);
       amount = hit.healthDamage;
+      if (hit.absorbed > 0) showImpact(this, this.player,
+        Phaser.Math.Angle.Between(sourceX, sourceY, this.player.x, this.player.y), "armor");
       this.loadout = { ...this.loadout, armor: { ...equipped, armorStats: hit.armor } };
       if (hit.absorbed > 0 && hit.armor.currentDurability === 0) this.showLoadoutMessage("护甲损坏 · 可使用甲修");
     }
@@ -2422,6 +2428,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: warning, alpha: 0.8, duration: windup, onComplete: () => warning.destroy() });
     this.time.delayedCall(windup, () => {
       if (!this.bossEncounterActive || mob.dead) return;
+      showSweep(this, mob.sprite, { radius: 190, facing, spread: 1.35 }, true);
       const distance = Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       const playerAngle = Phaser.Math.Angle.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       if (distance <= 195 && Math.abs(Phaser.Math.Angle.Wrap(playerAngle - facing)) <= 1.35) {
@@ -2450,6 +2457,7 @@ export class GameScene extends Phaser.Scene {
       this.bossBusyUntil = 0;
       this.bossChargeHit = false;
       this.bossChargingUntil = this.time.now + 680;
+      showImpact(this, mob.sprite, angle, "boss");
     });
   }
 
@@ -2473,6 +2481,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.time.delayedCall(windup, () => {
       if (!this.bossEncounterActive || mob.dead) return;
+      showBossShockwave(this, mob.sprite, 365);
       const distance = Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       if (distance <= 365) this.damagePlayer(14, mob.sprite.x, mob.sprite.y);
     });

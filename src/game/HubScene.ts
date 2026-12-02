@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { VAULT_ART } from "./VaultArtwork";
 import { quoteWorkshopRepair } from "../domain/armor";
 import { itemCurrentValue, weaponDamagePerSecond, type ItemInstance, type ItemRarity } from "../domain/loadout";
@@ -584,6 +585,11 @@ export class HubScene extends Phaser.Scene {
     const color = this.rarityColor(item.rarity);
     graphics.fillStyle(0x080c0f, 1).fillCircle(centerX, centerY, 25 * scale);
     graphics.lineStyle(2 * scale, color, 0.9).strokeCircle(centerX, centerY, 25 * scale);
+    const artwork = addInventoryIcon(this, inventoryIcon(item), centerX, centerY, 47 * scale, 47 * scale, 6);
+    if (artwork) {
+      this.objects.push(graphics, artwork);
+      return;
+    }
     graphics.fillStyle(color, 0.86);
     if (item.icon === "blade" || item.icon === "axe") {
       graphics.fillTriangle(centerX - 5 * scale, centerY + 17 * scale, centerX + 4 * scale, centerY - 18 * scale, centerX + 10 * scale, centerY - 11 * scale);

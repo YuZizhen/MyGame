@@ -147,6 +147,8 @@ try {
     return hub.view === "market" && ["枪械", "弹药", "护具", "医疗", "甲修", "制式手枪", "购买  -95"].every((text) => labels.includes(text))
       && !labels.includes("出售物资");
   });
+  assert(await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName("vault-item-pistol")),
+    "The store did not render the new equipment artwork");
   await clickGamePoint(1_060, 451);
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
@@ -299,8 +301,18 @@ try {
     const reserve = scene.loadout.rig.pockets.flatMap((pocket) => pocket.placements).find((placement) => placement.item.id === "qa-ammo")?.item.quantity;
     return scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 12 && reserve === 48;
   });
+  await page.evaluate(() => {
+    const game = window.__ASHEN_GAME__;
+    const recordShot = (event) => {
+      if (event !== "player.ranged.shot") return;
+      window.__qaShotEffect = Boolean(game.scene.getScene("GameScene").children.getByName("combat-fx:shot"));
+      game.events.off("audio:event", recordShot);
+    };
+    game.events.on("audio:event", recordShot);
+  });
   await page.keyboard.press("Space");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.rangedWeapon.weaponStats.loadedAmmo === 11);
+  assert(await page.evaluate(() => window.__qaShotEffect), "Firing did not create a tracer and muzzle effect");
   await page.keyboard.press("Digit1");
   assert(
     await page.evaluate(() => {
@@ -309,7 +321,12 @@ try {
     }),
     "Slot 1 did not select the fixed melee weapon while preserving ranged ammo",
   );
+  await page.waitForFunction(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return scene.time.now >= scene.attackReadyAt;
+  });
   await page.keyboard.press("Space");
+  await page.waitForFunction(() => Boolean(window.__ASHEN_GAME__.scene.getScene("GameScene").children.getByName("combat-fx:sweep")));
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return scene.selectedWeaponSlot === 1 && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 11;
@@ -340,6 +357,11 @@ try {
     };
   });
   assert(inventoryState.lootPanelOpen, `Inventory shortcut was blocked: ${JSON.stringify(inventoryState)}`);
+  assert(await page.evaluate(() => {
+    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
+    return hud.lootObjects.some((object) => object.name === "vault-item-backpack" && object.displayWidth > 100)
+      && hud.lootObjects.some((object) => object.name === "vault-item-rig");
+  }), "The loadout did not show the backpack preview and rig icon");
   await page.keyboard.press("Shift+Tab");
   assert(
     await page.evaluate(() => document.activeElement?.id !== "game-shell"),
@@ -930,10 +952,35 @@ try {
       && !scene.loadout.rig.pockets.some((pocket) => pocket.placements.some((entry) => entry.item.id === "patch"));
   });
   if (artworkPreviewDirectory) {
+    await page.goto(`${BASE_URL}/?qa=chest`);
+    await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+    await page.evaluate(async () => {
+      const { MARKET_CATALOG } = await import("/src/profile/profileStore.ts");
+      const { autoPlaceItem } = await import("/src/domain/loadout.ts");
+      const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      for (const product of MARKET_CATALOG) {
+        const item = { ...product.item, id: `preview:${product.sku}` };
+        const placed = autoPlaceItem(scene.loadout.backpack, item);
+        if (placed.ok) scene.loadout.backpack = placed.value;
+      }
+      scene.openInventoryPanel();
+    });
+    await saveArtworkPreview("ashen-inventory.png");
+
     await page.goto(`${BASE_URL}/?qa=boss`);
     await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.getScene("GameScene")?.bossEncounterActive === true);
     await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").cameras.main.zoom < 0.76);
-    await saveArtworkPreview("ashen-gatekeeper.png");
+    await page.evaluate(() => {
+      const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      scene.tweens.timeScale = 0.3;
+      scene.startBossPulse(scene.boss);
+    });
+    await page.waitForFunction(() => Boolean(window.__ASHEN_GAME__.scene.getScene("GameScene").children.getByName("combat-fx:boss-wave")));
+    await page.waitForTimeout(235);
+    await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("GameScene").tweens.pauseAll());
+    assert(await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("GameScene").children.getByName("combat-fx:boss-wave")),
+      "Boss shockwave ended before it could be captured");
+    await saveArtworkPreview("ashen-shockwave.png");
   }
   assert(runtimeErrors.length === 0, `Browser runtime errors: ${runtimeErrors.join(" | ")}`);
 
