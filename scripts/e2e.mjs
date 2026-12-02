@@ -290,19 +290,21 @@ try {
   });
   await page.keyboard.press("Digit2");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").selectedWeaponSlot === 2);
+  const beforeReloadX = await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("GameScene").player.x);
+  await page.keyboard.down("d");
   await page.keyboard.press("r");
-  assert(
-    await page.evaluate(() => {
-      const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
-      return scene.reloadAction !== undefined && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 0;
-    }),
-    "Reload did not start as a timed action",
-  );
+  await page.waitForFunction((startX) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return scene.reloadAction !== undefined && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 0
+      && scene.player.x > startX + 12 && Math.abs(scene.player.body.velocity.x - 108) < 1;
+  }, beforeReloadX, { timeout: 3_000 });
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const reserve = scene.loadout.rig.pockets.flatMap((pocket) => pocket.placements).find((placement) => placement.item.id === "qa-ammo")?.item.quantity;
-    return scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 12 && reserve === 48;
+    return !scene.reloadAction && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 12 && reserve === 48
+      && Math.abs(scene.player.body.velocity.x - 180) < 1;
   });
+  await page.keyboard.up("d");
   await page.evaluate(() => {
     const game = window.__ASHEN_GAME__;
     const recordShot = (event) => {

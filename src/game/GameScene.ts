@@ -59,6 +59,7 @@ import type {
 
 const TILE_SIZE = 64;
 const PLAYER_SPEED = 180;
+const RELOAD_MOVE_MULTIPLIER = 0.6;
 const PLAYER_MAX_HP = 100;
 const DEFAULT_VISION_RADIUS = 8;
 const BOSS_VISION_RADIUS = 13;
@@ -1980,7 +1981,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.player.setAlpha(1);
-    if (Phaser.Input.Keyboard.JustDown(this.controls.roll) && time >= this.rollReadyAt) {
+    if (Phaser.Input.Keyboard.JustDown(this.controls.roll) && !this.reloadAction && time >= this.rollReadyAt) {
       this.rollDirection = input.lengthSq() > 0 ? input.normalize() : new Phaser.Math.Vector2(Math.cos(this.facing), Math.sin(this.facing));
       this.rollingUntil = time + 380;
       this.invulnerableUntil = time + 280;
@@ -1992,7 +1993,8 @@ export class GameScene extends Phaser.Scene {
 
     if (input.lengthSq() > 0) input.normalize();
     const attackSlowdown = time < this.attackReadyAt - this.currentWeaponStats().attackIntervalMs * 0.54 ? 0.45 : 1;
-    this.player.setVelocity(input.x * PLAYER_SPEED * attackSlowdown, input.y * PLAYER_SPEED * attackSlowdown);
+    const speed = PLAYER_SPEED * (this.reloadAction ? RELOAD_MOVE_MULTIPLIER : attackSlowdown);
+    this.player.setVelocity(input.x * speed, input.y * speed);
 
     if (Phaser.Input.Keyboard.JustDown(this.controls.attack)) this.performAttack(time);
   }
@@ -2052,7 +2054,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private performAttack(time: number): void {
-    if (this.runState !== "playing" || this.pauseMenuOpen || time < this.attackReadyAt || time < this.controlLockedUntil) return;
+    if (this.runState !== "playing" || this.pauseMenuOpen || this.reloadAction
+      || time < this.attackReadyAt || time < this.controlLockedUntil) return;
     const weaponStats = this.currentWeaponStats();
     if (this.selectedWeaponSlot === 2) {
       this.performRangedAttack(time);
@@ -2062,7 +2065,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private performMeleeAttack(time: number, weaponStats: WeaponStats): void {
-    if (time < this.attackReadyAt || time < this.controlLockedUntil) return;
+    if (this.reloadAction || time < this.attackReadyAt || time < this.controlLockedUntil) return;
     this.attackReadyAt = time + weaponStats.attackIntervalMs;
     this.game.events.emit("audio:event", "player.melee.swing");
 
@@ -2158,15 +2161,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   private startReload(time: number): void {
-    if (this.reloadAction || this.medicalAction || this.repairAction || time < this.rollingUntil) return;
+    if (this.reloadAction || this.medicalAction || this.repairAction
+      || time < this.rollingUntil || time < this.controlLockedUntil) return;
     if (this.selectedWeaponSlot !== 2) return;
     const weapon = this.loadout.rangedWeapon;
     const stats = weapon?.weaponStats;
     if (!weapon || stats?.kind !== "ranged" || !stats.ammoType || !stats.magazineSize || !stats.reloadMs) return;
     if ((stats.loadedAmmo ?? 0) >= stats.magazineSize || loadoutAmmoCount(this.loadout, stats.ammoType) <= 0) return;
     this.reloadAction = { weaponId: weapon.id, startedAt: time, completesAt: time + stats.reloadMs };
-    this.controlLockedUntil = time + stats.reloadMs;
-    this.player.setVelocity(0, 0);
     this.game.events.emit("audio:event", "weapon.reload.start");
     this.emitHudState();
   }
@@ -2221,10 +2223,12 @@ export class GameScene extends Phaser.Scene {
 
   private cancelCombatAction(message?: string): void {
     if (!this.reloadAction && !this.medicalAction && !this.repairAction) return;
+    if (this.medicalAction || this.repairAction) {
+      this.controlLockedUntil = Math.min(this.controlLockedUntil, this.time.now);
+    }
     this.reloadAction = undefined;
     this.medicalAction = undefined;
     this.repairAction = undefined;
-    this.controlLockedUntil = Math.min(this.controlLockedUntil, this.time.now);
     if (message) this.game.events.emit("hud:banner", message);
     this.emitHudState();
   }
