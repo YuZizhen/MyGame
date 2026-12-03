@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { showBossShockwave, showImpact, showShot, showSweep } from "./CombatEffects";
-import { corruptionEffects } from "./Corruption";
+import { corruptionEffects, itemCorruption } from "./Corruption";
 import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
 import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
@@ -1733,6 +1733,7 @@ export class GameScene extends Phaser.Scene {
       width: item.width,
       height: item.height,
       rarity: item.rarity ?? "common",
+      corruption: item.corruption,
       value: item.value,
       icon: item.icon ?? "pouch",
       tags: [...item.tags],
@@ -1753,7 +1754,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   private toItemInstance(item: LootItem): ItemInstance {
-    const corruption = item.rarity === "red" ? 30 : item.rarity === "rare" ? 10 : item.rarity === "magic" ? 3 : 0;
     return {
       id: item.instanceId ?? `${this.runId}:${item.id}`,
       definitionId: item.templateId,
@@ -1762,7 +1762,7 @@ export class GameScene extends Phaser.Scene {
       height: item.height,
       tags: [...item.tags],
       value: item.value,
-      corruption,
+      corruption: itemCorruption(item),
       rarity: item.rarity,
       icon: item.icon,
       weaponStats: item.weaponStats ? { ...item.weaponStats } : undefined,
@@ -3042,6 +3042,14 @@ export class GameScene extends Phaser.Scene {
       timedAction,
       armor: armor && { current: armor.currentDurability, max: armor.maxDurability },
       rollReady: this.time.now >= this.rollReadyAt,
+      chestPreview: this.runState === "playing" && !this.lootPanelOpen && !this.extractionPanelOpen
+        && !timedAction && this.nearbyChest && !this.nearbyChest.opened
+        ? {
+            type: this.nearbyChest.type,
+            name: this.chestName(this.nearbyChest.type),
+            lockedCorruption: this.nearbyChest.lootCorruption,
+          }
+        : undefined,
       interactionPrompt: timedAction
         ? `${timedAction.label} ${Math.round(timedAction.progress * 100)}%`
         : this.lootPanelOpen

@@ -1,5 +1,6 @@
 import Phaser from "phaser";
-import { corruptionEffects, MAX_EFFECTIVE_CORRUPTION } from "./Corruption";
+import { corruptionEffects, formatCorruption, itemCorruption, MAX_EFFECTIVE_CORRUPTION } from "./Corruption";
+import { chestLootOdds } from "./LootSystem";
 import { createCorruptionVignette } from "./CorruptionArtwork";
 import { CHEST_GRID_SIZE } from "./ChestGrid";
 import { chestArtworkKey } from "./ChestArtwork";
@@ -10,6 +11,7 @@ import {
   containerUsedCells,
   itemCurrentValue,
   listContainerItems,
+  loadoutCorruption,
   moveStoredItemToPosition,
   rotatedSize,
   weaponSlotFor,
@@ -96,6 +98,8 @@ export class HudScene extends Phaser.Scene {
   private objectiveText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
   private corruptionText!: Phaser.GameObjects.Text;
+  private corruptionBenefitText!: Phaser.GameObjects.Text;
+  private chestOddsText!: Phaser.GameObjects.Text;
   private corruptionVignette!: Phaser.GameObjects.Image;
   private profileText!: Phaser.GameObjects.Text;
   private quickSlotTexts: Phaser.GameObjects.Text[] = [];
@@ -158,15 +162,18 @@ export class HudScene extends Phaser.Scene {
       strokeThickness: 4,
     });
 
-    this.corruptionText = this.add.text(362, 74, "", {
+    this.corruptionText = this.add.text(34, 178, "", {
       fontFamily: "Consolas, Microsoft YaHei, monospace",
-      fontSize: "13px",
+      fontSize: "16px",
       fontStyle: "bold",
       color: "#78858a",
       stroke: "#080b0f",
       strokeThickness: 4,
       align: "center",
-    }).setOrigin(0.5);
+    });
+    this.corruptionBenefitText = this.add.text(402, 180, "", {
+      fontFamily: "Microsoft YaHei, sans-serif", fontSize: "13px", color: "#c4a7dc",
+    }).setOrigin(1, 0);
 
     this.profileText = this.add.text(34, 149, "", {
       fontFamily: "Microsoft YaHei, sans-serif",
@@ -217,6 +224,10 @@ export class HudScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setVisible(false);
+    this.chestOddsText = this.add.text(640, 575, "", {
+      fontFamily: "Microsoft YaHei, sans-serif", fontSize: "15px", color: "#e2c2ff",
+      backgroundColor: "rgba(12, 8, 18, 0.9)", padding: { x: 14, y: 8 },
+    }).setOrigin(0.5).setVisible(false);
 
     this.lootTitle = this.add
       .text(640, 88, "", {
@@ -681,6 +692,9 @@ export class HudScene extends Phaser.Scene {
       })
       .setDepth(102);
     this.lootObjects.push(leftHeading, rightHeading);
+    this.lootObjects.push(this.add.text(1146, 152, `携带腐化 ${formatCorruption(loadoutCorruption(loadout))}`, {
+      fontFamily: "Microsoft YaHei, sans-serif", fontSize: "15px", color: "#dfacff",
+    }).setOrigin(1, 0).setDepth(103));
 
     if (!state.chestId && loadout.backpack) this.drawBackpackPreview(loadout.backpack);
 
@@ -821,6 +835,14 @@ export class HudScene extends Phaser.Scene {
       wordWrap: { width: panelWidth - 40, useAdvancedWrap: true },
     }).setDepth(152);
     const detailObjects: Phaser.GameObjects.GameObject[] = [];
+    const points = itemCorruption(item);
+    const total = loadoutCorruption(loadout);
+    const corruptionLabel = selection.source === "chest" && points > 0
+      ? `腐化 +${formatCorruption(points)} · 拾取后 ${formatCorruption(total + points)}`
+      : `腐化 ${formatCorruption(points)}`;
+    detailObjects.push(this.add.text(panelX + 92, panelY + 85, corruptionLabel, {
+      fontFamily: "Microsoft YaHei, sans-serif", fontSize: "12px", color: points > 0 ? "#dfacff" : "#98a5aa",
+    }).setDepth(152));
     if (item.weaponStats) {
       const currentWeapon = weaponSlotFor(item) === "ranged" ? loadout.rangedWeapon : loadout.weapon;
       detailObjects.push(...this.drawWeaponComparison(panelX, panelY, item, currentWeapon));
@@ -903,8 +925,7 @@ export class HudScene extends Phaser.Scene {
   }
 
   private detailValueText(item: LootItem | ItemInstance): string {
-    const corruption = "corruption" in item && item.corruption > 0 ? ` · 腐化 ${item.corruption}` : "";
-    return `占用 ${item.width}×${item.height} 格 · 撤离结算价值 ${itemCurrentValue(item)}${corruption}`;
+    return `占用 ${item.width}×${item.height} 格 · 撤离结算价值 ${itemCurrentValue(item)}`;
   }
 
   private drawWeaponComparison(
@@ -1019,7 +1040,7 @@ export class HudScene extends Phaser.Scene {
     }).setDepth(103);
     this.lootObjects.push(caption);
     if (state.chestCorruption !== undefined && state.chestCorruption > 0) {
-      this.lootObjects.push(this.add.text(x, 529, `腐化加成已锁定 · ${Math.min(state.chestCorruption, MAX_EFFECTIVE_CORRUPTION)} 点`, {
+      this.lootObjects.push(this.add.text(x, 529, `腐化加成已锁定 · ${formatCorruption(Math.min(state.chestCorruption, MAX_EFFECTIVE_CORRUPTION))} 点`, {
         fontFamily: "Microsoft YaHei, sans-serif", fontSize: "13px", color: "#bf90ec",
       }).setDepth(103));
     }
@@ -1087,7 +1108,7 @@ export class HudScene extends Phaser.Scene {
     card.on(Phaser.Input.Events.POINTER_OVER, () => {
       card.setFillStyle(revealed ? 0x263843 : 0x172127, 1);
       caption.setText(revealed
-        ? `${item.name}${item.quantity === undefined ? "" : `  ×${item.quantity}`}\n${item.width}×${item.height} · 价值 ${itemCurrentValue(item)}`
+        ? `${item.name}${item.quantity === undefined ? "" : `  ×${item.quantity}`}\n${item.width}×${item.height} · 价值 ${itemCurrentValue(item)} · 腐化 ${formatCorruption(itemCorruption(item))}`
         : `未识别物品  ${item.width}×${item.height}\n点击优先搜索`);
     });
     card.on(Phaser.Input.Events.POINTER_OUT, () => {
@@ -1140,6 +1161,7 @@ export class HudScene extends Phaser.Scene {
           fontFamily: "Consolas, monospace", fontSize: "12px", color: "#e0e5e8", stroke: "#090d10", strokeThickness: 3,
         }).setOrigin(1, 1).setDepth(104));
       }
+      this.drawCorruptionBadge(x + width - 2, y + 2, itemCorruption(item));
     }
     if (slotNumber !== undefined) {
       this.lootObjects.push(this.add.text(x + 4, y + 3, String(slotNumber), {
@@ -1175,6 +1197,14 @@ export class HudScene extends Phaser.Scene {
     this.lootSearchProgressText.setText(`${Math.round(progress * 100)}%`);
   }
 
+  private drawCorruptionBadge(x: number, y: number, points: number): void {
+    if (points <= 0) return;
+    this.lootObjects.push(this.add.text(x, y, `+${formatCorruption(points)}`, {
+      fontFamily: "Consolas, monospace", fontSize: "11px", fontStyle: "bold", color: "#f0c8ff",
+      backgroundColor: "#342046", padding: { x: 3, y: 1 },
+    }).setOrigin(1, 0).setDepth(105));
+  }
+
   private drawLoadout(loadout: NonNullable<LootUiState["loadout"]>, dragEnabled: boolean): void {
     this.lootGraphics.fillStyle(0x0b1115, 1).fillRoundedRect(474, 184, 672, 66, 10);
     this.lootGraphics.lineStyle(1, 0x344148, 0.9).strokeRoundedRect(474, 184, 672, 66, 10);
@@ -1206,6 +1236,7 @@ export class HudScene extends Phaser.Scene {
       });
       this.lootObjects.push(slotLabel, name, detail, button);
       if (item) {
+        this.drawCorruptionBadge(x + 218, 231, item.corruption);
         const icon = this.add.graphics().setDepth(103);
         this.drawLootIcon(icon, item, x + 55, 218, 0.42);
         this.lootObjects.push(icon);
@@ -1311,6 +1342,7 @@ export class HudScene extends Phaser.Scene {
           }).setOrigin(1, 1).setDepth(105);
           this.lootObjects.push(badge);
         }
+        this.drawCorruptionBadge(x + width - 2, y + 2, placement.item.corruption);
         const hitArea = this.add
           .rectangle(x, y, width, height, 0xffffff, 0.001)
           .setOrigin(0)
@@ -1578,12 +1610,12 @@ export class HudScene extends Phaser.Scene {
   private renderStatus(): void {
     const state = this.hudState;
     const healthRatio = Phaser.Math.Clamp(state.hp / state.maxHp, 0, 1);
-    const { intensity } = corruptionEffects(state.corruption);
+    const { intensity, chestDropMultiplier } = corruptionEffects(state.corruption);
     this.corruptionVignette.setAlpha(intensity * 0.63).setVisible(intensity > 0 && state.state === "playing");
 
     this.statusGraphics.clear();
-    this.statusGraphics.fillStyle(0x080b0f, 0.82).fillRoundedRect(24, 22, 390, 160, 12);
-    this.statusGraphics.lineStyle(1, 0x465057, 0.8).strokeRoundedRect(24, 22, 390, 160, 12);
+    this.statusGraphics.fillStyle(0x080b0f, 0.82).fillRoundedRect(24, 22, 390, 203, 12);
+    this.statusGraphics.lineStyle(1, 0x465057, 0.8).strokeRoundedRect(24, 22, 390, 203, 12);
     this.statusGraphics.fillStyle(0x11171c, 1).fillRoundedRect(34, 72, 278, 18, 5);
     this.statusGraphics.fillStyle(healthRatio > 0.3 ? 0xc84f46 : 0xe38b36, 1);
     this.statusGraphics.fillRoundedRect(36, 74, 274 * healthRatio, 14, 4);
@@ -1594,8 +1626,14 @@ export class HudScene extends Phaser.Scene {
       `生命 ${Math.ceil(state.hp)} / ${state.maxHp}   ·   ${state.armor ? `护甲 ${state.armor.current}/${state.armor.max}` : `行囊 ${state.inventoryUsed}/${state.inventoryCapacity}`}\n探索 ${state.roomsExplored}/${state.totalRooms}   ·   医疗 ${state.potions}   ·   翻滚 ${state.rollReady ? "就绪" : "冷却"}`,
     );
     this.corruptionText
-      .setText(`腐化\n${state.corruption}`)
-      .setColor(intensity >= 0.65 ? "#e5a2ff" : intensity >= 0.2 ? "#c697fa" : intensity > 0 ? "#ac93c3" : "#78858a");
+      .setText(state.corruption > MAX_EFFECTIVE_CORRUPTION
+        ? `腐化  ${formatCorruption(state.corruption)}（加成已满）`
+        : `腐化  ${formatCorruption(state.corruption)} / ${MAX_EFFECTIVE_CORRUPTION}`)
+      .setColor(intensity > 0 ? "#e5b3ff" : "#aab0b8");
+    this.corruptionBenefitText.setText(`小怪掉箱率 ×${formatCorruption(chestDropMultiplier)}`);
+    this.statusGraphics.fillStyle(0x24152e, 1).fillRoundedRect(34, 202, 368, 10, 4);
+    if (intensity > 0) this.statusGraphics.fillStyle(0xa968dc, 1).fillRoundedRect(34, 202, Math.max(1, 368 * intensity), 10, 4);
+    this.statusGraphics.lineStyle(1, 0xc69de5, 0.55).strokeRoundedRect(34, 202, 368, 10, 4);
     this.profileText
       .setText(
         state.weaponKind === "ranged"
@@ -1622,7 +1660,20 @@ export class HudScene extends Phaser.Scene {
         .setText(`[${slot.key}] ${name}${slot.quantity !== undefined ? `\n数量 ${slot.quantity}` : ""}`)
         .setColor(slot.selected ? "#fff0d2" : "#b7c0c2");
     });
-    this.interactionText.setText(state.interactionPrompt).setVisible(state.interactionPrompt.length > 0);
+    const preview = state.chestPreview;
+    this.interactionText.setText(preview ? `${state.interactionPrompt} · ${preview.name}` : state.interactionPrompt)
+      .setVisible(state.interactionPrompt.length > 0);
+    if (preview) {
+      const points = preview.lockedCorruption ?? state.corruption;
+      const base = chestLootOdds(preview.type, 0);
+      const actual = chestLootOdds(preview.type, points);
+      const chance = (value: number) => `${formatCorruption(value * 100)}%`;
+      const red = preview.type === "boss" ? "保底 1 件红货" : `红货 ${chance(base.red)} → ${chance(actual.red)}`;
+      const subject = preview.type === "boss" ? "其余物品位"
+        : preview.type === "supply" ? "随机物品位" : "每件物品";
+      const lock = preview.lockedCorruption !== undefined ? "已锁定" : "当前";
+      this.chestOddsText.setText(`${lock}腐化 ${formatCorruption(points)} · ${subject}  ${red} · 稀有 ${chance(base.rare)} → ${chance(actual.rare)}`).setVisible(true);
+    } else this.chestOddsText.setVisible(false);
 
     if (state.bossActive) {
       const bossRatio = Phaser.Math.Clamp(state.bossHp / state.bossMaxHp, 0, 1);

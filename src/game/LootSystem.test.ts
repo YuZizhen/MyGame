@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chestLootOdds, generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
-import { corruptionEffects } from "./Corruption";
+import { corruptionEffects, formatCorruption, itemCorruption } from "./Corruption";
 
 it("drops supply boxes below 1% and elite boxes below 8%", () => {
   expect(rollEnemyChest(false, 0.0099)).toBe("supply");
@@ -83,6 +83,16 @@ describe("generateChestLoot", () => {
 });
 
 describe("corruption risk and chest rewards", () => {
+  it("uses the same corruption for a revealed drop and pickup while preserving stored item overrides", () => {
+    expect(itemCorruption({ rarity: "red" })).toBe(30);
+    expect(itemCorruption({ rarity: "rare" })).toBe(10);
+    expect(itemCorruption({ rarity: "magic" })).toBe(3);
+    expect(itemCorruption({ rarity: "rare", corruption: 0 })).toBe(0);
+    expect(itemCorruption({ rarity: "magic", corruption: 1.125 })).toBe(1.125);
+    expect(formatCorruption(1.234)).toBe("1.23");
+    expect(formatCorruption(0.0001)).toBe("<0.01");
+  });
+
   it("scales small-enemy attributes and chest chances together, capped at 100 points", () => {
     expect(corruptionEffects(0)).toMatchObject({ healthMultiplier: 1, damageMultiplier: 1, speedMultiplier: 1 });
     expect(corruptionEffects(50)).toMatchObject({

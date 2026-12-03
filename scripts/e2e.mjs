@@ -343,7 +343,8 @@ try {
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
-    return scene.hp === 75 && hud.hudState.potions === 0 && hud.hudState.corruption === 12 && hud.corruptionText.text === "腐化\n12";
+    return scene.hp === 75 && hud.hudState.potions === 0 && hud.hudState.corruption === 12
+      && hud.corruptionText.text === "腐化  12 / 100" && hud.corruptionBenefitText.text.includes("×1.24");
   });
   await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -536,6 +537,8 @@ try {
   );
   assert(searchedChestLootBefore.footprint.join("x") === "76x115" && !searchedChestLootBefore.largeRevealed,
     "An unidentified 2x3 item must already occupy six grid cells");
+  assert(await page.evaluate(() => !window.__ASHEN_GAME__.scene.getScene("HudScene").lootObjects
+    .some((object) => object.text === "+30")), "Unidentified loot revealed its corruption early");
   await saveArtworkPreview("ashen-chest-search.png");
   await page.waitForFunction(
     (itemId) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.revealedItemIds.has(itemId),
@@ -554,6 +557,15 @@ try {
     const cell = game.scene.getScene("HudScene").children.getByName(`chest-item:${largeId}`);
     return chest.revealedItemIds.has(largeId) && cell?.x === largeX && cell.y === largeY;
   }, searchedChestLootBefore);
+  assert(await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("HudScene").lootObjects
+    .some((object) => object.text === "+30")), "Revealed red cargo did not show its corruption badge");
+  await page.evaluate(({ largeId }) => {
+    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
+    hud.children.getByName(`chest-item:${largeId}`).emit("pointerdown");
+  }, searchedChestLootBefore);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HudScene").lootObjects
+    .some((object) => object.text?.startsWith("腐化 +30 · 拾取后")));
+  await page.keyboard.press("Escape");
   await saveArtworkPreview("ashen-chest-revealed.png");
   await page.keyboard.press("e");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === false);
@@ -1270,6 +1282,13 @@ try {
     return chest.id;
   });
   await setCorruption(100);
+  await page.waitForFunction(() => {
+    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
+    return hud.chestOddsText.visible && hud.chestOddsText.text.includes("红货 1.5% → 7.5%")
+      && hud.chestOddsText.text.includes("稀有 17% → 30%")
+      && hud.corruptionBenefitText.text.includes("×3");
+  });
+  await saveArtworkPreview("ashen-corruption-chest-preview.png");
   await page.keyboard.down("e");
   try {
     await page.waitForFunction((id) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.id === id,

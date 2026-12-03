@@ -20,6 +20,7 @@ import {
   type ProfileLoadStatus,
 } from "../profile/profileStore";
 import { describeItem } from "./itemPresentation";
+import { formatCorruption } from "./Corruption";
 
 type HubView = "home" | "warehouse" | "market";
 const MARKET_CATEGORIES = [
@@ -352,6 +353,9 @@ export class HubScene extends Phaser.Scene {
     this.addText(x + 54, y + 34, `${item.width}×${item.height}${item.quantity !== undefined ? ` · ×${item.quantity}` : ""} · 价值 ${itemCurrentValue(item)}`, {
       fontSize: "11px", color: this.rarityTextColor(item.rarity),
     });
+    if (item.corruption > 0) this.addText(x + width - 8, y + height - 7, `+${formatCorruption(item.corruption)}`, {
+      fontSize: "11px", fontStyle: "bold", color: "#dfacff",
+    }).setOrigin(1, 1);
   }
 
   private drawCatalogCard(product: MarketCatalogItem, x: number, y: number, width: number, height: number, selected: boolean): void {
@@ -410,7 +414,7 @@ export class HubScene extends Phaser.Scene {
     this.addText(1042, 124, `${presentation.rarityLabel} · ${presentation.category}`, {
       fontSize: "12px", color: this.rarityTextColor(item.rarity),
     });
-    this.addText(946, 184, `尺寸  ${item.width}×${item.height}\n价值  ${itemCurrentValue(item)}${item.quantity !== undefined ? `\n数量  ${item.quantity}/${item.maxQuantity ?? 60}` : ""}\n腐化  ${item.corruption}`, {
+    this.addText(946, 184, `尺寸  ${item.width}×${item.height}\n价值  ${itemCurrentValue(item)}${item.quantity !== undefined ? `\n数量  ${item.quantity}/${item.maxQuantity ?? 60}` : ""}\n腐化  ${formatCorruption(item.corruption)}`, {
       fontFamily: MONO, fontSize: "14px", lineSpacing: 10, color: "#c7d0d2",
     });
     this.graphics.lineStyle(1, 0x273138, 0.9).lineBetween(946, 282, 1230, 282);

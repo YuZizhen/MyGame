@@ -60,6 +60,7 @@ export interface LootItem {
   width: number;
   height: number;
   rarity: LootRarity;
+  corruption?: number;
   value: number;
   icon: ItemIcon;
   tags: readonly ItemTag[];
@@ -153,6 +154,7 @@ export interface HudState {
   timedAction?: { kind: "reload" | "heal" | "repair"; label: string; progress: number };
   rollReady: boolean;
   interactionPrompt: string;
+  chestPreview?: { type: ChestType; name: string; lockedCorruption?: number };
   inventoryUsed: number;
   inventoryCapacity: number;
   state: "playing" | "won" | "lost";
