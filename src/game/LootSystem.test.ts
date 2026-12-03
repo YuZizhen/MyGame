@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
+import { corruptionEffects } from "./Corruption";
 
 it("drops supply boxes below 1% and elite boxes below 8%", () => {
   expect(rollEnemyChest(false, 0.0099)).toBe("supply");
@@ -63,5 +64,27 @@ describe("generateChestLoot", () => {
     expect(ammo.every((item) => item.quantity! >= 1 && item.quantity! <= 60 && item.maxQuantity === 60)).toBe(true);
     expect(medicine.length).toBeGreaterThan(0);
     expect(medicine.every((item) => item.medicalStats && item.medicalStats.useTimeMs > 0)).toBe(true);
+  });
+});
+
+describe("corruption risk and chest rewards", () => {
+  it("scales small-enemy attributes and chest chances together, capped at 100 points", () => {
+    expect(corruptionEffects(0)).toMatchObject({ healthMultiplier: 1, damageMultiplier: 1, speedMultiplier: 1 });
+    expect(corruptionEffects(50)).toMatchObject({
+      healthMultiplier: 1.3, damageMultiplier: 1.2, speedMultiplier: 1.1,
+      normalChestChance: 0.02, eliteChestChance: 0.16,
+    });
+    expect(corruptionEffects(100)).toMatchObject({
+      healthMultiplier: 1.6, damageMultiplier: 1.4, speedMultiplier: 1.2,
+      normalChestChance: 0.03, eliteChestChance: 0.24,
+    });
+    expect(corruptionEffects(180)).toEqual(corruptionEffects(100));
+  });
+
+  it("increases the chance for each enemy's existing chest type", () => {
+    expect(rollEnemyChest(false, 0.02, 0)).toBeUndefined();
+    expect(rollEnemyChest(false, 0.02, 100)).toBe("supply");
+    expect(rollEnemyChest(true, 0.2, 0)).toBeUndefined();
+    expect(rollEnemyChest(true, 0.2, 100)).toBe("reliquary");
   });
 });

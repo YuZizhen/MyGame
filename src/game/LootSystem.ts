@@ -1,9 +1,11 @@
 import type { ChestType, LootItem, LootRarity } from "./types";
 import type { AmmoType, MedicalStats, WeaponStats } from "../domain/loadout";
+import { corruptionEffects } from "./Corruption";
 
-export function rollEnemyChest(isElite: boolean, roll: number): "supply" | "reliquary" | undefined {
-  if (isElite) return roll < 0.08 ? "reliquary" : undefined;
-  return roll < 0.01 ? "supply" : undefined;
+export function rollEnemyChest(isElite: boolean, roll: number, corruption = 0): "supply" | "reliquary" | undefined {
+  const effect = corruptionEffects(corruption);
+  if (isElite) return roll < effect.eliteChestChance ? "reliquary" : undefined;
+  return roll < effect.normalChestChance ? "supply" : undefined;
 }
 
 interface LootTemplate {

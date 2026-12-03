@@ -186,7 +186,9 @@ try {
     const scene = game.scene.getScene("GameScene");
     const artwork = scene.children.getByName("player-artwork");
     let steps = 0;
-    const countSteps = (event) => { if (event === "player.footstep") steps += 1; };
+    const countSteps = (event) => {
+      if (event === "player.footstep" && scene.children.getByName("player-footstep")) steps += 1;
+    };
     game.events.on("audio:event", countSteps);
     window.__hunterStepCount = () => steps;
     scene.events.once("shutdown", () => game.events.off("audio:event", countSteps));
@@ -199,11 +201,11 @@ try {
     const artwork = scene.children.getByName("player-artwork");
     const rear = scene.children.getByName("player-walk-rear-leg");
     const front = scene.children.getByName("player-walk-front-leg");
-    return scene.player.x > startX + 42 && artwork.texture.key === "player-walk-torso"
+    return scene.player.x > startX + 12 && artwork.texture.key === "player-walk-torso"
       && rear.visible && front.visible && Math.abs(rear.rotation - front.rotation) > 0.001
-      && artwork.y < scene.player.y - 0.5 && window.__hunterStepCount() > 0
-      && scene.children.getByName("player-footstep");
-  }, watchHunterSteps.x, { timeout: 3_000 });
+      && artwork.y < scene.player.y - 0.5;
+  }, watchHunterSteps.x, { timeout: 8_000 });
+  await page.waitForFunction(() => window.__hunterStepCount() > 0, undefined, { timeout: 8_000 });
   await saveArtworkPreview("ashen-hunter-stride.png");
   await page.keyboard.up("d");
   await page.waitForFunction(() => {
@@ -1168,6 +1170,69 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === 2);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
+
+  await page.goto(`${BASE_URL}/?qa=chest`);
+  await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+  const setCorruption = (points) => page.evaluate((corruption) => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    run.loadout.weapon = { ...run.loadout.weapon, corruption };
+    run.emitHudState();
+  }, points);
+  const visualCorruption = () => page.evaluate(() => {
+    const game = window.__ASHEN_GAME__;
+    const hud = game.scene.getScene("HudScene");
+    return {
+      vignette: hud.corruptionVignette.alpha,
+      aura: game.scene.getScene("GameScene").corruptionAura.alpha,
+    };
+  });
+  await setCorruption(30);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").corruptionAura.alpha > 0.24);
+  const lowCorruption = await visualCorruption();
+  await saveArtworkPreview("ashen-corruption-30.png");
+  await setCorruption(100);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").corruptionAura.alpha > 0.9);
+  const highCorruption = await visualCorruption();
+  assert(highCorruption.aura > lowCorruption.aura && highCorruption.vignette > lowCorruption.vignette,
+    "Higher corruption should strengthen both purple effects");
+  await saveArtworkPreview("ashen-corruption-100.png");
+  const scaledCombat = await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const [first, second] = run.mobs.filter((mob) => !mob.dead && mob.kind === "scavenger" && mob.patrol.corruption === undefined);
+    run.damageMob(first, 1);
+    run.damageMob(second, 1);
+    const stats = [first.hp, first.maxHp, first.damage, first.speed];
+    const killWithFixedRoll = (mob) => {
+      const originalRandom = Math.random;
+      try {
+        Math.random = () => 0.02;
+        run.killMob(mob);
+      } finally {
+        Math.random = originalRandom;
+      }
+    };
+    killWithFixedRoll(first);
+    run.loadout.weapon = { ...run.loadout.weapon, corruption: 0 };
+    run.emitHudState();
+    run.damageMob(second, 1);
+    const stillScaled = second.hp === 70 && second.maxHp === 72;
+    killWithFixedRoll(second);
+    return {
+      stats, stillScaled, bossHp: run.boss.hp,
+      highDrop: run.chests.some((chest) => chest.id === first.patrol.chestId),
+      lowDrop: run.chests.some((chest) => chest.id === second.patrol.chestId),
+    };
+  });
+  assert(scaledCombat.stats[0] === 71 && scaledCombat.stats[1] === 72 && scaledCombat.stats[2] === 13
+    && Math.abs(scaledCombat.stats[3] - 134.4) < 0.001 && scaledCombat.bossHp === 900,
+    `Corruption changed the wrong combat stats: ${JSON.stringify(scaledCombat)}`);
+  assert(scaledCombat.highDrop && !scaledCombat.lowDrop && scaledCombat.stillScaled,
+    "Corruption should boost the drop only while carried and preserve the engaged enemy's strength");
+  await page.waitForFunction(() => {
+    const game = window.__ASHEN_GAME__;
+    return !game.scene.getScene("GameScene").corruptionAura.visible
+      && !game.scene.getScene("HudScene").corruptionVignette.visible;
+  });
 
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=chest`);

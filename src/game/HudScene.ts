@@ -1,4 +1,6 @@
 import Phaser from "phaser";
+import { corruptionEffects, MAX_EFFECTIVE_CORRUPTION } from "./Corruption";
+import { createCorruptionVignette } from "./CorruptionArtwork";
 import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { repairArmor } from "../domain/armor";
 import {
@@ -91,6 +93,7 @@ export class HudScene extends Phaser.Scene {
   private objectiveText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
   private corruptionText!: Phaser.GameObjects.Text;
+  private corruptionVignette!: Phaser.GameObjects.Image;
   private profileText!: Phaser.GameObjects.Text;
   private quickSlotTexts: Phaser.GameObjects.Text[] = [];
   private bossNameText!: Phaser.GameObjects.Text;
@@ -128,6 +131,7 @@ export class HudScene extends Phaser.Scene {
     this.registry.set("itemDetailOpen", false);
     this.input.mouse?.disableContextMenu();
     this.input.dragDistanceThreshold = 9;
+    this.corruptionVignette = createCorruptionVignette(this).setDisplaySize(this.scale.width, this.scale.height);
     this.statusGraphics = this.add.graphics();
     this.quickbarGraphics = this.add.graphics().setDepth(20);
     this.minimapGraphics = this.add.graphics();
@@ -431,11 +435,14 @@ export class HudScene extends Phaser.Scene {
   private drawPauseGuide(): void {
     this.addPauseText(545, 205, "灰烬地穴", { fontSize: "20px", fontStyle: "bold", color: "#e2d4b5" });
     this.addPauseText(545, 240, "单机 PvE 暗黑搜打撤", { fontSize: "13px", color: "#d3923c" });
-    this.addPauseText(545, 282, "进入地穴，击败怪物并搜索装备；\n在风险加剧前选择撤离，将战利品带回仓库。\n\n完整撤离会保留全部负载。\n丢包撤离保留武器、已穿戴护甲与胸挂。", {
-      fontSize: "14px", color: "#aeb8bb", lineSpacing: 8, wordWrap: { width: 335, useAdvancedWrap: true },
+    this.addPauseText(545, 278, `携带腐化物资会强化刚交战的小怪，\n同时提高其掉箱概率。${MAX_EFFECTIVE_CORRUPTION} 点达到上限。\n要获得额外掉率，击败时仍需携带腐化。\n\n完整撤离保留全部负载。\n丢包撤离保留武器、已穿戴护甲与胸挂。`, {
+      fontSize: "14px", color: "#aeb8bb", lineSpacing: 6, wordWrap: { width: 335, useAdvancedWrap: true },
     });
-    this.pauseGraphics.lineStyle(1, 0x273138, 1).lineBetween(545, 445, 885, 445);
-    this.addPauseText(545, 470, "整备  →  探索  →  搜索  →  战斗  →  撤离", { fontSize: "13px", fontStyle: "bold", color: "#d6a35c" });
+    const { normalChestChance, eliteChestChance } = corruptionEffects(this.hudState.corruption);
+    this.pauseGraphics.lineStyle(1, 0x273138, 1).lineBetween(545, 457, 885, 457);
+    this.addPauseText(545, 474, `新交战掉箱率  普通 ${(normalChestChance * 100).toFixed(1)}%  ·  精英 ${(eliteChestChance * 100).toFixed(1)}%`, {
+      fontSize: "13px", fontStyle: "bold", color: "#d0a2f1",
+    });
     this.addPauseText(545, 548, "Esc 返回暂停首页", { fontSize: "12px", color: "#6f7c81" });
   }
 
@@ -1569,6 +1576,8 @@ export class HudScene extends Phaser.Scene {
   private renderStatus(): void {
     const state = this.hudState;
     const healthRatio = Phaser.Math.Clamp(state.hp / state.maxHp, 0, 1);
+    const { intensity } = corruptionEffects(state.corruption);
+    this.corruptionVignette.setAlpha(intensity * 0.63).setVisible(intensity > 0 && state.state === "playing");
 
     this.statusGraphics.clear();
     this.statusGraphics.fillStyle(0x080b0f, 0.82).fillRoundedRect(24, 22, 390, 160, 12);
@@ -1584,7 +1593,7 @@ export class HudScene extends Phaser.Scene {
     );
     this.corruptionText
       .setText(`腐化\n${state.corruption}`)
-      .setColor(state.corruption >= 40 ? "#e06458" : state.corruption >= 20 ? "#bd8df0" : state.corruption > 0 ? "#67b7ed" : "#78858a");
+      .setColor(intensity >= 0.65 ? "#e5a2ff" : intensity >= 0.2 ? "#c697fa" : intensity > 0 ? "#ac93c3" : "#78858a");
     this.profileText
       .setText(
         state.weaponKind === "ranged"

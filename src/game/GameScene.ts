@@ -1,5 +1,7 @@
 import Phaser from "phaser";
 import { showBossShockwave, showImpact, showShot, showSweep } from "./CombatEffects";
+import { corruptionEffects } from "./Corruption";
+import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
 import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
 import { dressVaultWalls } from "./VaultScenery";
@@ -83,6 +85,7 @@ interface MobPatrol {
   lastSeen?: WorldPoint & { until: number };
   trail: WorldPoint[];
   returning: boolean;
+  corruption?: number;
 }
 
 interface MobCombatState {
@@ -180,6 +183,8 @@ export class GameScene extends Phaser.Scene {
   private enemyGroup!: Phaser.Physics.Arcade.Group;
   private player!: Phaser.Physics.Arcade.Sprite;
   private playerShadow!: Phaser.GameObjects.Ellipse;
+  private corruptionAura!: Phaser.GameObjects.Image;
+  private corruptionIntensity = 0;
   private hunterArtwork?: ReturnType<typeof attachHunterMovement>;
   private playerLantern!: Phaser.GameObjects.Image;
   private controls!: ControlKeys;
@@ -399,8 +404,14 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on("pause:resume", this.handlePauseResume, this);
   }
 
-  update(time: number): void {
+  update(time: number, delta: number): void {
     this.playerLantern.setPosition(this.player.x, this.player.y + 8);
+    this.corruptionAura.setPosition(this.player.x, this.player.y + 10);
+    if (!this.pauseMenuOpen) {
+      const alpha = Phaser.Math.Linear(this.corruptionAura.alpha, this.corruptionIntensity, Math.min(delta / 130, 1));
+      this.corruptionAura.setAlpha(alpha).setVisible(alpha > 0.005)
+        .setScale(0.61 + alpha * 0.21 + Math.sin(time * 0.0027) * 0.017, 0.39 + alpha * 0.14);
+    }
     if (this.runState !== "playing") {
       this.player.setVelocity(0, 0);
       if (Phaser.Input.Keyboard.JustDown(this.controls.restart)) this.returnToHub();
@@ -978,6 +989,8 @@ export class GameScene extends Phaser.Scene {
     const startX = (this.dungeon.startRoom.centerX + 0.5) * TILE_SIZE;
     const startY = (this.dungeon.startRoom.centerY + 0.5) * TILE_SIZE;
     this.playerShadow = this.add.ellipse(startX, startY + 20, 54, 24, 0x050709, 0.55).setDepth(5);
+    this.corruptionIntensity = 0;
+    this.corruptionAura = createCorruptionAura(this).setPosition(startX, startY).setDepth(4).setAlpha(0);
     this.playerLantern = this.add.image(startX, startY + 8, "soft_glow")
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(-890).setScale(1.12).setAlpha(0.4);
     this.player = this.physics.add.sprite(startX, startY, "player").setDepth(6);
@@ -2256,6 +2269,7 @@ export class GameScene extends Phaser.Scene {
 
   private damageMob(mob: MobState, amount: number, critical = false): void {
     if (mob.dead) return;
+    if (!mob.isBoss) this.applyMobCorruption(mob);
     mob.hp = Math.max(0, mob.hp - amount);
     mob.sprite.setTint(critical ? 0xfff2a8 : 0xffe1b0);
     this.time.delayedCall(85, () => {
@@ -2279,7 +2293,9 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    const chestType = rollEnemyChest(mob.kind === "brute", Math.random());
+    const carriedCorruption = loadoutCorruption(this.loadout);
+    const rewardCorruption = Math.min(mob.patrol.corruption ?? carriedCorruption, carriedCorruption);
+    const chestType = rollEnemyChest(mob.kind === "brute", Math.random(), rewardCorruption);
     if (chestType) {
       const { x, y } = mob.sprite;
       const roomId = this.roomAt(x, y)?.id ?? mob.patrol.roomId;
@@ -2326,6 +2342,7 @@ export class GameScene extends Phaser.Scene {
       && this.hasLineOfSight(sprite.x, sprite.y);
 
     if (canSeePlayer) {
+      this.applyMobCorruption(mob);
       if (!patrol.lastSeen) this.showFloatingText(sprite.x, sprite.y - 40, mob.kind === "brute" ? "精英 ！" : "！", "#f4bd6c");
       patrol.lastSeen = { x, y, until: time + MOB_SIGHT_MEMORY_MS };
     }
@@ -2372,6 +2389,18 @@ export class GameScene extends Phaser.Scene {
       mob.windupEndsAt = time + mob.windup;
       this.showEnemyTelegraph(mob);
     }
+  }
+
+  private applyMobCorruption(mob: MobState & { isBoss: false }): void {
+    if (mob.patrol.corruption !== undefined) return;
+    const points = loadoutCorruption(this.loadout);
+    mob.patrol.corruption = points;
+    const effect = corruptionEffects(points);
+    const maxHp = Math.round(mob.maxHp * effect.healthMultiplier);
+    mob.hp += maxHp - mob.maxHp;
+    mob.maxHp = maxHp;
+    mob.damage = Math.round(mob.damage * effect.damageMultiplier);
+    mob.speed *= effect.speedMultiplier;
   }
 
   private returnPatrolMob(mob: MobState & { isBoss: false }): void {
@@ -2988,6 +3017,8 @@ export class GameScene extends Phaser.Scene {
 
   private emitHudState(): void {
     if (!this.boss) return;
+    const corruption = loadoutCorruption(this.loadout);
+    this.corruptionIntensity = corruptionEffects(corruption).intensity;
     const weaponStats = this.currentWeaponStats();
     const activeWeapon = this.selectedWeaponSlot === 2 ? this.loadout.rangedWeapon : this.loadout.weapon;
     const ranged = this.selectedWeaponSlot === 2 && isRangedWeapon(activeWeapon);
@@ -3028,7 +3059,7 @@ export class GameScene extends Phaser.Scene {
       bossMaxHp: this.boss.maxHp,
       bossActive: this.bossEncounterActive && !this.bossDefeated,
       potions: loadoutMedicineCount(this.loadout),
-      corruption: loadoutCorruption(this.loadout),
+      corruption,
       weaponName: activeWeaponName,
       weaponKind: ranged ? "ranged" : "melee",
       loadedAmmo: ranged ? weaponStats.loadedAmmo ?? 0 : 0,
