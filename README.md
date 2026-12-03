@@ -1,72 +1,55 @@
-# 灰烬地穴（Ashen Vault）
+# 灰烬地穴 · Ashen Vault
 
-单机 PvE 暗黑式搜打撤网页游戏的第一个可玩原型。
+一款俯视角单人 PvE 搜打撤网页游戏。带上装备进入灰烬地穴，搜索物资，决定是保住已有收获，还是冒着腐化加深的风险继续探索。
 
-![探索画面](docs/screenshots/exploration.png)
+**[在线试玩](https://yuzizhen.github.io/MyGame/)** · [核心设计](docs/design/ashen-vault.md) · [开发交接](handoff.md)
 
-## 当前版本
+![灰烬地穴的前厅与探索入口](docs/screenshots/current/entrance.webp)
 
-- 9216 × 5632 像素的固定大型灰烬地牢
-- 24 个不规则房间、分支走廊和循环捷径；出生、Boss 与撤离路线可学习
-- 固定的近战与远程双武器槽，可主动保留弹药并切换近战作战
-- 前厅、按枪械／弹药／护具／医疗／甲修分类的交易行，以及支持出售、维修和行动整备的仓库
-- 三等级护甲，受击消耗耐久。仓库可付费维修，局内使用甲修会读条并损耗耐久上限
-- 同口径同弹种可合并，每堆最多 60 发。战斗中拖到同类弹药上可合并，余量留在原位
-- 60 发一组的实体弹药、带使用时间的医疗物资、换弹读条与行动损失
-- 三类普通敌人与首领“遗迹守门人”
-- 普通探索时固定视野与镜头比例
-- 进入首领区域后平滑拉远镜头并扩大视野
-- 战争迷雾和只显示已探索区域的小地图
-- 原创暗黑奇幻美术：有质感的石板与岩浆、分层墙面、猎人及四种敌人精灵
-- 地图宝箱与击败 Boss 后出现的守门人宝库
-- 长按搜索、搜索进度、开盖回弹、发光与粒子反馈
-- 独立胸挂、`7×6` 远征背包以及不同尺寸战利品
-- 普通、魔法、稀有三档战利品及价值取舍
-- 右下固定丢包撤离点无需击败 Boss；右上完整撤离门在击败 Boss 后开放
+## 一局怎么玩
 
-## 本地运行
+1. **整备** · 在前厅的交易行购买弹药、医疗和护甲，到仓库选好下次携带的装备。测试阶段的新档有 2,000 灰烬币。
+2. **探索** · 地牢有 24 个房间，路线固定，宝箱内容每局重新生成。小地图逐步揭开走过的区域。近战与远程武器可以随时切换，换弹时可以慢走。
+3. **搜刮** · 箱里的物品按实际尺寸占格。比如 2×3 的遗物会占六格，鉴定完成后才显示内容。腐化会强化新交战的小怪，也会提高掉箱率和箱内品质。
+4. **撤离** · 右下出口可在击败首领前丢包撤离，保留武器、已穿戴护甲和胸挂。击败右上的遗迹守门人后，可以带着全部物资完整撤离。
 
-```bash
-npm install
-npm run dev
-```
+## 实机截图
 
-生产构建：
-
-```bash
-npm run build
-```
-
-## GitHub Pages 发布
-
-在仓库的 **Settings → Pages → Build and deployment** 中将 **Source** 设为 **GitHub Actions**。推送到 `codex/container-system-hardening` 后，Pages 工作流会运行测试并发布 `dist/`。
-
-当前仓库的游玩地址是 [灰烬地穴](https://yuzizhen.github.io/MyGame/)。
+| 地牢探索与腐化 | 宝箱搜索与负载 |
+|---|---|
+| ![高腐化时的脚下紫环与屏幕边缘](docs/screenshots/current/corruption.webp) | ![左侧宝箱正在鉴定一件占六格的物品，右侧为胸挂和背包](docs/screenshots/current/search.webp) |
+| **遗迹守门人** | **灰市交易行** |
+| ![遗迹守门人的震波攻击](docs/screenshots/current/guardian.webp) | ![灰市交易行按类别排列的商品卡片](docs/screenshots/current/market.webp) |
 
 ## 操作
 
 | 按键 | 行为 |
 |---|---|
-| `WASD` | 移动 |
-| 鼠标左键 / `Space` | 使用当前武器攻击 |
-| `Shift` | 翻滚并获得短暂无敌 |
-| 按住 `E` | 搜索宝箱 |
-| `E` | 查看已开启宝箱或撤离 |
-| `1` | 切换到固定近战武器槽 |
-| `2` | 切换到固定远程武器槽 |
-| `3` | 选择医疗包（不会直接消耗） |
-| `4` | 特殊药剂槽（暂未开放） |
-| `Q` | 使用当前选中的医疗物资 |
-| `H` | 使用行囊中的甲修，也可在物品详情中指定使用 |
-| `R` | 为当前远程武器换弹 |
-| `V` | 快速使用当前近战武器攻击 |
-| `Tab` | 打开或关闭行囊 |
-| `Esc` | 关闭详情/战利品界面或打开暂停菜单 |
+| `WASD` · 鼠标 | 移动 · 瞄准 |
+| 鼠标左键 / `Space` · `Shift` | 攻击 · 翻滚 |
+| 长按 `E` · 短按 `E` | 开箱 · 查看已开启的箱子或与撤离点互动 |
+| 搜箱中单击 / 双击 | 查看详情 / 拾取已鉴定的物品 |
+| `1` / `2` · `V` | 切换近战 / 远程 · 快速使用近战武器 |
+| `3` · `Q` · `H` · `R` | 选择医疗 · 使用医疗 · 使用甲修 · 换弹 |
+| `Tab` · `Esc` · `M` | 行囊 · 关闭详情或打开暂停菜单 · 静音 |
 
-## 技术栈
+## 本地运行
 
-- Phaser 3
-- TypeScript
-- Vite
+项目使用 TypeScript、Phaser 3 与 Vite。存档保存在当前浏览器。
 
-游戏采用 2.5D 俯视精灵与材质图层，装饰和战斗特效由 Phaser 绘制。[美术素材与生成记录](docs/ARTWORK.md)
+```bash
+npm ci
+npm run dev
+```
+
+`npm run check` 会运行单元测试和生产构建。浏览器回归使用 `npm run test:e2e`。
+
+## GitHub Pages 发布
+
+仓库的 **Settings → Pages → Build and deployment → Source** 使用 **GitHub Actions**。向 `codex/container-system-hardening` 推送后，工作流会测试并发布 `dist/`。 [发布记录](https://github.com/YuZizhen/MyGame/actions)
+
+## 设计与美术
+
+- [玩法、腐化曲线、撤离与第二层构想](docs/design/ashen-vault.md)
+- [胸挂和背包规则](docs/design/loadout-containers.md) · [搜箱交互](docs/design/loot-search.md)
+- [场景与角色美术](docs/ARTWORK-V2.md) · [物品美术](docs/INVENTORY-ART.md)

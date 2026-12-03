@@ -2,21 +2,18 @@
 
 ## Decision
 
-Use search-first chest interaction with a restrained rarity reveal. Opening a chest does not spray every item onto the floor.
-
-1. The opened chest shows one dark silhouette per item, including its grid dimensions but not its name, rarity, value, or type.
-2. Clicking a silhouette or pressing its number starts identification.
-3. Identification time is rarity-scaled: common 450 ms, magic 750 ms, rare 1100 ms, red 1600 ms.
-4. A completed identification permanently reveals that item for the current run.
-5. The next click or number press takes the revealed item.
-6. Closing the chest cancels only the active identification; already revealed items remain known.
+1. Each item occupies its real footprint on a 7×7 grid. A dark rectangle covers its cells until identification reveals the icon, rarity, and value.
+2. Identification starts automatically. Clicking a dark rectangle or pressing its number prioritizes that item.
+3. Common items take 450 ms to identify. Magic items take 750 ms, rare items take 1100 ms, and red cargo takes 1600 ms.
+4. Single-click a revealed item to inspect it. Double-click or press its number to move it to the backpack.
+5. Closing the chest cancels the active identification and preserves identified items. Item positions stay fixed when a player takes an item. Returned items can overflow onto another page.
 
 ## Presentation
 
-- Unknown items use a near-black shape, neutral border, diagonal surface marks, and an amber progress line.
-- The search duration is allowed to hint that something unusual may be inside, but no rarity color or rarity sound plays early.
+- Unknown items have a neutral border. The active item shows an amber progress bar and percentage inside its footprint.
+- Search duration can hint at rarity. The item's color and sound appear on reveal.
 - On reveal, the chest emits a short, narrow rarity-colored light echo and a matching synthesized cue.
-- Items remain in the chest. World drops and persistent light pillars are reserved for later explicit drop/discard rules.
+- Item reveal leaves the loot in the chest until the player chooses to take it.
 
 ## Interaction guarantees
 
