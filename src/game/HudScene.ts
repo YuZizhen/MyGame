@@ -1,6 +1,5 @@
 import Phaser from "phaser";
-import { corruptionEffects, formatCorruption, itemCorruption, MAX_EFFECTIVE_CORRUPTION } from "./Corruption";
-import { chestLootOdds } from "./LootSystem";
+import { corruptionBoostLabel, corruptionEffects, formatCorruption, itemCorruption, MAX_EFFECTIVE_CORRUPTION } from "./Corruption";
 import { createCorruptionVignette } from "./CorruptionArtwork";
 import { CHEST_GRID_SIZE } from "./ChestGrid";
 import { chestArtworkKey } from "./ChestArtwork";
@@ -303,8 +302,8 @@ export class HudScene extends Phaser.Scene {
       const outcome = this.lastExtractionOutcome;
       const successText = outcome
         ? outcome.mode === "drop_pack"
-          ? `丢包撤离成功\n保留 ${outcome.retainedItemCount} 件 · 丢弃 ${outcome.droppedItemCount} 件\n带出价值 ${outcome.retainedValue} · 腐化 ${outcome.corruptionBefore} → ${outcome.corruptionAfter}${outcome.persisted ? `\n仓库累计价值 ${outcome.totalExtractedValue ?? outcome.retainedValue}` : "\n本地存档不可用，本次结果未保存"}`
-          : `完整撤离成功\n带出 ${outcome.retainedItemCount} 件 · 价值 ${outcome.retainedValue}\n腐化 ${outcome.corruptionAfter}${outcome.persisted ? `\n仓库累计价值 ${outcome.totalExtractedValue ?? outcome.retainedValue}` : "\n本地存档不可用，本次结果未保存"}`
+          ? `丢包撤离成功\n保留 ${outcome.retainedItemCount} 件 · 丢弃 ${outcome.droppedItemCount} 件\n带出价值 ${outcome.retainedValue} · 腐化 ${formatCorruption(outcome.corruptionBefore)} → ${formatCorruption(outcome.corruptionAfter)}${outcome.persisted ? `\n仓库累计价值 ${outcome.totalExtractedValue ?? outcome.retainedValue}` : "\n本地存档不可用，本次结果未保存"}`
+          : `完整撤离成功\n带出 ${outcome.retainedItemCount} 件 · 价值 ${outcome.retainedValue}\n腐化 ${formatCorruption(outcome.corruptionAfter)}${outcome.persisted ? `\n仓库累计价值 ${outcome.totalExtractedValue ?? outcome.retainedValue}` : "\n本地存档不可用，本次结果未保存"}`
         : "撤离成功\n战利品已安全带出";
       this.resultBackdrop.setVisible(true);
       this.resultText
@@ -409,7 +408,7 @@ export class HudScene extends Phaser.Scene {
   private drawPauseOverview(): void {
     this.addPauseText(545, 205, "灰烬地穴", { fontSize: "20px", fontStyle: "bold", color: "#e2d4b5" });
     this.addPauseText(545, 244, `探索进度  ${this.hudState.roomsExplored} / ${this.hudState.totalRooms}`, { fontSize: "14px", color: "#c7d0d2" });
-    this.addPauseText(545, 276, `生命 ${Math.ceil(this.hudState.hp)}/${this.hudState.maxHp} · 医疗 ${this.hudState.potions} · 腐化 ${this.hudState.corruption}`, { fontSize: "14px", color: "#c7d0d2" });
+    this.addPauseText(545, 276, `生命 ${Math.ceil(this.hudState.hp)}/${this.hudState.maxHp} · 医疗 ${this.hudState.potions} · 腐化 ${formatCorruption(this.hudState.corruption)}`, { fontSize: "14px", color: "#c7d0d2" });
     this.addPauseText(545, 318, "当前目标", { fontSize: "12px", fontStyle: "bold", color: "#d3923c" });
     this.addPauseText(545, 345, this.hudState.objective, {
       fontSize: "14px", color: "#aeb8bb", wordWrap: { width: 335, useAdvancedWrap: true }, lineSpacing: 5,
@@ -452,9 +451,8 @@ export class HudScene extends Phaser.Scene {
     this.addPauseText(545, 278, `腐化强化刚交战的小怪，也提高其掉箱率。\n地图宝箱按首次开启时的腐化提高品质。\n怪物掉箱及其品质按交战和击败时的较低值。\n增益在 ${MAX_EFFECTIVE_CORRUPTION} 点达到上限。\n\n丢包撤离保留武器、已穿戴护甲与胸挂。`, {
       fontSize: "14px", color: "#aeb8bb", lineSpacing: 6, wordWrap: { width: 335, useAdvancedWrap: true },
     });
-    const { normalChestChance, eliteChestChance } = corruptionEffects(this.hudState.corruption);
     this.pauseGraphics.lineStyle(1, 0x273138, 1).lineBetween(545, 457, 885, 457);
-    this.addPauseText(545, 474, `新交战掉箱率  普通 ${(normalChestChance * 100).toFixed(1)}%  ·  精英 ${(eliteChestChance * 100).toFixed(1)}%`, {
+    this.addPauseText(545, 474, `新交战小怪掉箱概率 · ${corruptionBoostLabel(this.hudState.corruption)}`, {
       fontSize: "13px", fontStyle: "bold", color: "#d0a2f1",
     });
     this.addPauseText(545, 548, "Esc 返回暂停首页", { fontSize: "12px", color: "#6f7c81" });
@@ -587,7 +585,7 @@ export class HudScene extends Phaser.Scene {
       .text(
         x + 28,
         y + 180,
-        `保留 ${preview.retainedItemCount} 件 · 价值 ${preview.retainedValue}\n丢弃 ${preview.droppedItemCount} 件 · 价值 ${preview.droppedValue}\n腐化 ${preview.corruptionBefore} → ${preview.corruptionAfter}`,
+        `保留 ${preview.retainedItemCount} 件 · 价值 ${preview.retainedValue}\n丢弃 ${preview.droppedItemCount} 件 · 价值 ${preview.droppedValue}\n腐化 ${formatCorruption(preview.corruptionBefore)} → ${formatCorruption(preview.corruptionAfter)}`,
         {
           fontFamily: "Microsoft YaHei, sans-serif",
           fontSize: "17px",
@@ -837,7 +835,7 @@ export class HudScene extends Phaser.Scene {
     const detailObjects: Phaser.GameObjects.GameObject[] = [];
     const points = itemCorruption(item);
     const total = loadoutCorruption(loadout);
-    const corruptionLabel = selection.source === "chest" && points > 0
+    const corruptionLabel = selection.source === "chest" && Math.round(points) > 0
       ? `腐化 +${formatCorruption(points)} · 拾取后 ${formatCorruption(total + points)}`
       : `腐化 ${formatCorruption(points)}`;
     detailObjects.push(this.add.text(panelX + 92, panelY + 85, corruptionLabel, {
@@ -1197,12 +1195,14 @@ export class HudScene extends Phaser.Scene {
     this.lootSearchProgressText.setText(`${Math.round(progress * 100)}%`);
   }
 
-  private drawCorruptionBadge(x: number, y: number, points: number): void {
-    if (points <= 0) return;
-    this.lootObjects.push(this.add.text(x, y, `+${formatCorruption(points)}`, {
+  private drawCorruptionBadge(x: number, y: number, points: number): Phaser.GameObjects.Text | undefined {
+    if (Math.round(points) <= 0) return;
+    const badge = this.add.text(x, y, `+${formatCorruption(points)}`, {
       fontFamily: "Consolas, monospace", fontSize: "11px", fontStyle: "bold", color: "#f0c8ff",
       backgroundColor: "#342046", padding: { x: 3, y: 1 },
-    }).setOrigin(1, 0).setDepth(105));
+    }).setOrigin(1, 0).setDepth(105);
+    this.lootObjects.push(badge);
+    return badge;
   }
 
   private drawLoadout(loadout: NonNullable<LootUiState["loadout"]>, dragEnabled: boolean): void {
@@ -1325,36 +1325,57 @@ export class HudScene extends Phaser.Scene {
         const height = size.height * cell - 4;
         const rarity = placement.item.rarity ?? "common";
         const accent = this.rarityColor(rarity);
-        this.lootGraphics.fillStyle(0x162128, 1).fillRoundedRect(x, y, width, height, 6);
-        this.lootGraphics.fillStyle(accent, 0.12).fillRoundedRect(x + 1, y + 1, width - 2, height - 2, 5);
-        this.lootGraphics.lineStyle(1.5, accent, 0.83).strokeRoundedRect(x, y, width, height, 6);
-        this.lootGraphics.fillStyle(accent, 0.8).fillRect(x + 5, y + 4, 12, 2);
+        const itemPanel = this.add.graphics().setDepth(102);
+        itemPanel.fillStyle(0x162128, 1).fillRoundedRect(x, y, width, height, 6);
+        itemPanel.fillStyle(accent, 0.12).fillRoundedRect(x + 1, y + 1, width - 2, height - 2, 5);
+        itemPanel.lineStyle(1.5, accent, 0.83).strokeRoundedRect(x, y, width, height, 6);
+        itemPanel.fillStyle(accent, 0.8).fillRect(x + 5, y + 4, 12, 2);
         const artwork = addInventoryIcon(this, inventoryIcon(placement.item), x + width / 2, y + height / 2,
           width - 9, height - 9, 103, placement.rotated ? Math.PI / 2 : 0);
         const icon = artwork ?? this.add.graphics().setDepth(103);
         if (icon instanceof Phaser.GameObjects.Graphics) {
           this.drawLootIcon(icon, placement.item, x + width / 2, y + height / 2, Math.min(0.9, Math.min(width, height) / 56));
         }
-        if (placement.item.quantity !== undefined) {
-          const badge = this.add.text(x + width - 6, y + height - 5, `×${placement.item.quantity}`, {
+        const quantity = placement.item.quantity;
+        const quantityBadge = quantity !== undefined
+          ? this.add.text(x + width - 6, y + height - 5, `×${quantity}`, {
             fontFamily: "Consolas, monospace", fontSize: "13px", fontStyle: "bold", color: "#f2f5f5",
             backgroundColor: "rgba(3, 6, 8, 0.88)", padding: { x: 3, y: 1 },
-          }).setOrigin(1, 1).setDepth(105);
-          this.lootObjects.push(badge);
-        }
-        this.drawCorruptionBadge(x + width - 2, y + 2, placement.item.corruption);
+          }).setOrigin(1, 1).setDepth(105)
+          : undefined;
+        if (quantityBadge) this.lootObjects.push(quantityBadge);
+        const corruptionBadge = this.drawCorruptionBadge(x + width - 2, y + 2, placement.item.corruption);
         const hitArea = this.add
           .rectangle(x, y, width, height, 0xffffff, 0.001)
+          .setName(`loadout-item:${placement.item.id}`)
           .setOrigin(0)
           .setDepth(104)
           .setInteractive({ useHandCursor: true });
         this.input.setDraggable(hitArea, dragEnabled);
         let pressX = 0;
         let pressY = 0;
-        let grabCellX = 0;
-        let grabCellY = 0;
+        let grabX = 0;
+        let grabY = 0;
         let dragged = false;
         let modifiedAction = false;
+        const iconScale = icon.scaleX;
+        const positionItem = (left: number, top: number, targetCell: number, dragging: boolean) => {
+          const targetWidth = size.width * targetCell - 4;
+          const targetHeight = size.height * targetCell - 4;
+          const scale = targetCell / cell;
+          const centerX = left + targetWidth / 2;
+          const centerY = top + targetHeight / 2;
+          hitArea.setPosition(left, top).setDisplaySize(targetWidth, targetHeight).setDepth(dragging ? 130 : 104);
+          icon.setDepth(dragging ? 131 : 103).setScale(iconScale * scale);
+          if (artwork) artwork.setPosition(centerX, centerY);
+          else icon.setPosition(centerX - (x + width / 2) * scale, centerY - (y + height / 2) * scale);
+          quantityBadge?.setPosition(left + targetWidth - 6, top + targetHeight - 5).setDepth(dragging ? 132 : 105);
+          corruptionBadge?.setPosition(left + targetWidth - 2, top + 2).setDepth(dragging ? 132 : 105);
+          itemPanel.setVisible(!dragging);
+          if (!dragging) hitArea.setFillStyle(0xffffff, 0.001).setStrokeStyle();
+        };
+        const destinationFor = (pointer: Phaser.Input.Pointer) =>
+          this.resolveLoadoutDrop(pointer.x, pointer.y, grabX, grabY, size);
         hitArea.on(Phaser.Input.Events.POINTER_OVER, () => {
           if (!dragged) hitArea.setStrokeStyle(2, 0xf0e4d2, 0.55);
         });
@@ -1388,33 +1409,36 @@ export class HudScene extends Phaser.Scene {
         hitArea.on(Phaser.Input.Events.DRAG_START, (_pointer: Phaser.Input.Pointer) => {
           if (modifiedAction || !dragEnabled) return;
           dragged = true;
-          grabCellX = Phaser.Math.Clamp(Math.floor((pressX - x) / cell), 0, size.width - 1);
-          grabCellY = Phaser.Math.Clamp(Math.floor((pressY - y) / cell), 0, size.height - 1);
+          grabX = (pressX - x) / cell;
+          grabY = (pressY - y) / cell;
           hitArea.setDepth(130).setFillStyle(this.rarityColor(rarity), 0.25);
-          artwork?.setDepth(131);
+          itemPanel.setVisible(false);
           this.game.events.emit("loadout:drag-state", true);
         });
         hitArea.on(
           Phaser.Input.Events.DRAG,
-          (pointer: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+          (pointer: Phaser.Input.Pointer) => {
             if (!dragged) return;
             if (this.input.manager.pointers.filter((activePointer) => activePointer.isDown).length > 1) {
-              hitArea.setPosition(x, y).setDepth(104).setFillStyle(0xffffff, 0.001).setStrokeStyle();
-              artwork?.setPosition(x + width / 2, y + height / 2).setDepth(103);
+              positionItem(x, y, cell, false);
               dragged = false;
               this.game.events.emit("loadout:drag-state", false);
               return;
             }
-            hitArea.setPosition(dragX, dragY);
-            artwork?.setPosition(dragX + width / 2, dragY + height / 2);
-            const destination = this.resolveLoadoutDrop(pointer.x, pointer.y, grabCellX, grabCellY);
+            const destination = destinationFor(pointer);
+            if (destination) {
+              const { zone } = destination;
+              positionItem(zone.x + destination.x * zone.cell, zone.y + destination.y * zone.cell, zone.cell, true);
+            } else {
+              positionItem(pointer.x - grabX * cell, pointer.y - grabY * cell, cell, true);
+            }
             const preview = destination
               ? moveStoredItemToPosition(
                   loadout,
                   placement.item.id,
                   containerSlot,
-                  destination.container,
-                  destination.pocketId,
+                  destination.zone.container,
+                  destination.zone.pocketId,
                   destination.x,
                   destination.y,
                 )
@@ -1424,24 +1448,23 @@ export class HudScene extends Phaser.Scene {
         );
         hitArea.on(Phaser.Input.Events.DRAG_END, (pointer: Phaser.Input.Pointer) => {
           if (!dragged) return;
-          const destination = this.resolveLoadoutDrop(pointer.x, pointer.y, grabCellX, grabCellY);
+          const destination = destinationFor(pointer);
           const cancelled = pointer.event?.type === "touchcancel" || pointer.event?.type === "pointercancel";
-          hitArea.setPosition(x, y).setDepth(104).setFillStyle(0xffffff, 0.001).setStrokeStyle();
-          artwork?.setPosition(x + width / 2, y + height / 2).setDepth(103);
+          positionItem(x, y, cell, false);
           dragged = false;
           if (!cancelled && destination) {
             this.game.events.emit("loadout:item-drop", {
               source: containerSlot,
               itemId: placement.item.id,
-              target: destination.container,
-              pocketId: destination.pocketId,
+              target: destination.zone.container,
+              pocketId: destination.zone.pocketId,
               x: destination.x,
               y: destination.y,
             });
           }
           this.game.events.emit("loadout:drag-state", false);
         });
-        this.lootObjects.push(icon, hitArea);
+        this.lootObjects.push(itemPanel, icon, hitArea);
       }
     }
   }
@@ -1449,9 +1472,10 @@ export class HudScene extends Phaser.Scene {
   private resolveLoadoutDrop(
     pointerX: number,
     pointerY: number,
-    grabCellX: number,
-    grabCellY: number,
-  ): (LoadoutDropZone & { x: number; y: number }) | undefined {
+    grabX: number,
+    grabY: number,
+    size: { width: number; height: number },
+  ): { zone: LoadoutDropZone; x: number; y: number } | undefined {
     const zone = this.loadoutDropZones.find((candidate) =>
       pointerX >= candidate.x
       && pointerX < candidate.x + candidate.width * candidate.cell
@@ -1459,10 +1483,11 @@ export class HudScene extends Phaser.Scene {
       && pointerY < candidate.y + candidate.height * candidate.cell,
     );
     if (!zone) return undefined;
-    return {
-      ...zone,
-      x: Math.floor((pointerX - zone.x) / zone.cell) - grabCellX,
-      y: Math.floor((pointerY - zone.y) / zone.cell) - grabCellY,
+    const x = Math.round((pointerX - zone.x) / zone.cell - grabX);
+    const y = Math.round((pointerY - zone.y) / zone.cell - grabY);
+    return { zone,
+      x: Phaser.Math.Clamp(x, 0, Math.max(0, zone.width - size.width)),
+      y: Phaser.Math.Clamp(y, 0, Math.max(0, zone.height - size.height)),
     };
   }
 
@@ -1610,7 +1635,7 @@ export class HudScene extends Phaser.Scene {
   private renderStatus(): void {
     const state = this.hudState;
     const healthRatio = Phaser.Math.Clamp(state.hp / state.maxHp, 0, 1);
-    const { intensity, chestDropMultiplier } = corruptionEffects(state.corruption);
+    const { intensity } = corruptionEffects(state.corruption);
     this.corruptionVignette.setAlpha(intensity * 0.63).setVisible(intensity > 0 && state.state === "playing");
 
     this.statusGraphics.clear();
@@ -1630,7 +1655,7 @@ export class HudScene extends Phaser.Scene {
         ? `腐化  ${formatCorruption(state.corruption)}（加成已满）`
         : `腐化  ${formatCorruption(state.corruption)} / ${MAX_EFFECTIVE_CORRUPTION}`)
       .setColor(intensity > 0 ? "#e5b3ff" : "#aab0b8");
-    this.corruptionBenefitText.setText(`小怪掉箱率 ×${formatCorruption(chestDropMultiplier)}`);
+    this.corruptionBenefitText.setText(`小怪掉箱 · ${corruptionBoostLabel(state.corruption)}`);
     this.statusGraphics.fillStyle(0x24152e, 1).fillRoundedRect(34, 202, 368, 10, 4);
     if (intensity > 0) this.statusGraphics.fillStyle(0xa968dc, 1).fillRoundedRect(34, 202, Math.max(1, 368 * intensity), 10, 4);
     this.statusGraphics.lineStyle(1, 0xc69de5, 0.55).strokeRoundedRect(34, 202, 368, 10, 4);
@@ -1665,14 +1690,9 @@ export class HudScene extends Phaser.Scene {
       .setVisible(state.interactionPrompt.length > 0);
     if (preview) {
       const points = preview.lockedCorruption ?? state.corruption;
-      const base = chestLootOdds(preview.type, 0);
-      const actual = chestLootOdds(preview.type, points);
-      const chance = (value: number) => `${formatCorruption(value * 100)}%`;
-      const red = preview.type === "boss" ? "保底 1 件红货" : `红货 ${chance(base.red)} → ${chance(actual.red)}`;
-      const subject = preview.type === "boss" ? "其余物品位"
-        : preview.type === "supply" ? "随机物品位" : "每件物品";
-      const lock = preview.lockedCorruption !== undefined ? "已锁定" : "当前";
-      this.chestOddsText.setText(`${lock}腐化 ${formatCorruption(points)} · ${subject}  ${red} · 稀有 ${chance(base.rare)} → ${chance(actual.rare)}`).setVisible(true);
+      const subject = preview.type === "boss" ? "保底红货 · 其余稀有物掉落概率" : "稀有物品掉落概率";
+      const lock = preview.lockedCorruption !== undefined ? "已锁定 · " : "";
+      this.chestOddsText.setText(`${lock}${subject}${corruptionBoostLabel(points)}`).setVisible(true);
     } else this.chestOddsText.setVisible(false);
 
     if (state.bossActive) {

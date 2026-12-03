@@ -109,7 +109,9 @@ const releaseLoadoutDrag = (): void => {
   if (game.registry.get("appMode") !== "run") return;
   // Phaser may process its queued drag-start on the next frame, after the DOM pointerup.
   // Release once more after that frame so a click can never leave drag state latched.
-  window.setTimeout(() => game.events.emit("loadout:drag-state", false), 250);
+  window.setTimeout(() => {
+    if (!game.input.activePointer.isDown) game.events.emit("loadout:drag-state", false);
+  }, 250);
 };
 gameShell?.addEventListener("pointerdown", focusGame);
 document.addEventListener("keydown", manageTabFocus, true);

@@ -344,7 +344,7 @@ try {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
     return scene.hp === 75 && hud.hudState.potions === 0 && hud.hudState.corruption === 12
-      && hud.corruptionText.text === "腐化  12 / 100" && hud.corruptionBenefitText.text.includes("×1.24");
+      && hud.corruptionText.text === "腐化  12 / 100" && hud.corruptionBenefitText.text.includes("小幅提升");
   });
   await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -867,6 +867,9 @@ try {
   const dragSetup = await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const placement = scene.loadout.backpack.pockets[0].placements[0];
+    const originalSize = { width: placement.item.width, height: placement.item.height };
+    Object.assign(placement.item, { width: 2, height: 2 });
+    scene.emitLootState();
     const cell = 46;
     const originX = 800;
     const originY = 282;
@@ -875,19 +878,25 @@ try {
       x: bounds.left + (x / 1280) * bounds.width,
       y: bounds.top + (y / 720) * bounds.height,
     });
-    const start = screenPoint(originX + (placement.x + 0.5) * cell, originY + (placement.y + 0.5) * cell);
-    const end = screenPoint(originX + (3 + 0.5) * cell, originY + (2 + 0.5) * cell);
+    const start = screenPoint(originX + (placement.x + 1.4) * cell, originY + (placement.y + 1.4) * cell);
+    const end = screenPoint(originX + 4.65 * cell, originY + 3.6 * cell);
     return {
       itemId: placement.item.id,
       startX: start.x,
       startY: start.y,
       endX: end.x,
       endY: end.y,
+      originalSize,
     };
   });
   await page.mouse.move(dragSetup.startX, dragSetup.startY);
   await page.mouse.down();
   await page.mouse.move(dragSetup.endX, dragSetup.endY, { steps: 8 });
+  await page.waitForFunction((itemId) => {
+    const item = window.__ASHEN_GAME__.scene.getScene("HudScene").children.getByName(`loadout-item:${itemId}`);
+    return item.depth === 130 && item.x === 800 + 3 * 46 && item.y === 282 + 2 * 46
+      && item.displayWidth === 88 && item.displayHeight === 88 && item.strokeColor === 0x62d48c;
+  }, dragSetup.itemId, { timeout: 3_000 });
   await page.mouse.up();
   try {
     await page.waitForFunction(
@@ -914,7 +923,13 @@ try {
     }, dragSetup.itemId);
     throw new Error(`Drag placement failed: ${JSON.stringify(dragState)}\n${String(error)}`);
   }
-  await page.mouse.click(dragSetup.endX, dragSetup.endY);
+  await page.evaluate(({ itemId, originalSize }) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const placement = scene.loadout.backpack.pockets[0].placements.find((entry) => entry.item.id === itemId);
+    Object.assign(placement.item, originalSize);
+    scene.emitLootState();
+  }, dragSetup);
+  await clickGamePoint(800 + 3.5 * 46, 282 + 2.5 * 46);
   await clickHudLabel(page, "移入胸挂");
   await page.waitForFunction(
     (itemId) => {
@@ -1285,9 +1300,8 @@ try {
   await setCorruption(100);
   await page.waitForFunction(() => {
     const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
-    return hud.chestOddsText.visible && hud.chestOddsText.text.includes("红货 1.5% → 7.5%")
-      && hud.chestOddsText.text.includes("稀有 17% → 30%")
-      && hud.corruptionBenefitText.text.includes("×3");
+    return hud.chestOddsText.visible && hud.chestOddsText.text === "稀有物品掉落概率大幅提升"
+      && hud.corruptionBenefitText.text.includes("大幅提升");
   });
   await saveArtworkPreview("ashen-corruption-chest-preview.png");
   await page.keyboard.down("e");

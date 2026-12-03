@@ -12,7 +12,6 @@ export function corruptionEffects(points: number) {
     healthMultiplier: 1 + intensity * 0.6,
     damageMultiplier: 1 + intensity * 0.4,
     speedMultiplier: 1 + intensity * 0.2,
-    chestDropMultiplier,
     normalChestChance: NORMAL_CHEST_CHANCE * chestDropMultiplier,
     eliteChestChance: ELITE_CHEST_CHANCE * chestDropMultiplier,
   };
@@ -24,5 +23,11 @@ export function itemCorruption(item: { rarity?: ItemRarity; corruption?: number 
 }
 
 export function formatCorruption(points: number): string {
-  return points > 0 && points < 0.01 ? "<0.01" : String(Number(points.toFixed(2)));
+  return String(Math.round(points));
+}
+
+export function corruptionBoostLabel(points: number): string {
+  if (points <= 0) return "无加成";
+  if (points < 33) return "小幅提升";
+  return points < 67 ? "中幅提升" : "大幅提升";
 }

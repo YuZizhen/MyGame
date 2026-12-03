@@ -228,7 +228,7 @@ export class HubScene extends Phaser.Scene {
     this.drawStatRow(946, 468, "带出物品", `${record.retainedItemIds.length} 件`);
     this.drawStatRow(946, 500, "带出价值", record.retainedValue.toLocaleString("zh-CN"));
     this.drawStatRow(946, 532, "丢失价值", record.droppedValue.toLocaleString("zh-CN"), record.droppedValue > 0 ? "#c7746d" : "#c7d0d2");
-    this.drawStatRow(946, 564, "腐化变化", `${record.corruptionBefore} → ${record.corruptionAfter}`);
+    this.drawStatRow(946, 564, "腐化变化", `${formatCorruption(record.corruptionBefore)} → ${formatCorruption(record.corruptionAfter)}`);
     this.createButton(946, 616, 138, 36, "查看仓库", "secondary", () => this.openView("warehouse"));
   }
 
@@ -353,7 +353,7 @@ export class HubScene extends Phaser.Scene {
     this.addText(x + 54, y + 34, `${item.width}×${item.height}${item.quantity !== undefined ? ` · ×${item.quantity}` : ""} · 价值 ${itemCurrentValue(item)}`, {
       fontSize: "11px", color: this.rarityTextColor(item.rarity),
     });
-    if (item.corruption > 0) this.addText(x + width - 8, y + height - 7, `+${formatCorruption(item.corruption)}`, {
+    if (Math.round(item.corruption) > 0) this.addText(x + width - 8, y + height - 7, `+${formatCorruption(item.corruption)}`, {
       fontSize: "11px", fontStyle: "bold", color: "#dfacff",
     }).setOrigin(1, 1);
   }
