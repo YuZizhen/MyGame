@@ -1169,6 +1169,7 @@ try {
     const boxes = scene.chests.filter((chest) => chest.id === chestId);
     return {
       supply: boxes.length === 1 && boxes[0].type === "supply",
+      supplyCount: boxes[0]?.loot.length,
       reliquary: scene.chests.some((chest) => chest.id === eliteChestId && chest.type === "reliquary"),
       marker: scene.mapState.chests.some((marker) => marker.id === chestId && marker.discovered && !marker.opened),
       blocksPath: scene.chestBlockerGroup.getLength() !== blockers,
@@ -1188,7 +1189,8 @@ try {
       && scene.activeLootChest?.revealedItemIds.size > 0;
   }, patrolSetup.chestId, { timeout: 5_000 });
   await page.keyboard.press("Digit1");
-  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === 2);
+  await page.waitForFunction((count) =>
+    window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === count - 1, drop.supplyCount);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
 
@@ -1240,7 +1242,7 @@ try {
     killWithFixedRoll(second);
     return {
       stats, stillScaled, bossHp: run.boss.hp,
-      highDrop: run.chests.some((chest) => chest.id === first.patrol.chestId),
+      highDrop: run.chests.find((chest) => chest.id === first.patrol.chestId)?.lootCorruption === 100,
       lowDrop: run.chests.some((chest) => chest.id === second.patrol.chestId),
     };
   });
@@ -1254,6 +1256,46 @@ try {
     return !game.scene.getScene("GameScene").corruptionAura.visible
       && !game.scene.getScene("HudScene").corruptionVignette.visible;
   });
+
+  const hiddenChestId = await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const chest = run.chests.find((candidate) => candidate.type === "hidden" && candidate.lootCorruption === undefined);
+    for (const mob of run.mobs) {
+      if (mob.dead || mob.isBoss) continue;
+      if (Math.hypot(mob.sprite.x - chest.container.x, mob.sprite.y - chest.container.y) > 450) continue;
+      mob.dead = true;
+      mob.sprite.disableBody(true, true);
+    }
+    run.player.body.reset(chest.container.x - 75, chest.container.y + 16);
+    return chest.id;
+  });
+  await setCorruption(100);
+  await page.keyboard.down("e");
+  try {
+    await page.waitForFunction((id) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.id === id,
+      hiddenChestId, { timeout: 8_000 });
+  } finally {
+    await page.keyboard.up("e");
+  }
+  const hiddenRoll = await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return { points: run.activeLootChest.lootCorruption, items: run.activeLootChest.loot };
+  });
+  assert(hiddenRoll.points === 100 && hiddenRoll.items.length >= 3 && hiddenRoll.items.length <= 6,
+    "The hidden chest did not roll in its range with current corruption");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.revealedItemIds.size > 0);
+  await page.keyboard.press("1");
+  await page.waitForFunction((count) =>
+    window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === count - 1, hiddenRoll.items.length);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
+  await setCorruption(0);
+  await page.keyboard.press("e");
+  await page.waitForFunction((id) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.id === id, hiddenChestId);
+  assert(await page.evaluate((items) => {
+    const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
+    return chest.lootCorruption === 100 && JSON.stringify(chest.loot) === JSON.stringify(items);
+  }, hiddenRoll.items.slice(1)), "Reopening a chest rerolled or restored its loot");
 
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=chest`);

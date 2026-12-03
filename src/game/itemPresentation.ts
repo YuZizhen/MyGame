@@ -121,6 +121,8 @@ const FLAVOR_BY_DEFINITION: Record<string, string> = {
   oath_plate: "残存誓约纹章的胸甲，目前尚无法装备。",
   corrupt_tablet: "刻痕会随光线变化，散发出不稳定的腐化气息。",
   warden_idol: "守门人供奉的赤红雕像，价值极高且腐化严重。",
+  molten_reliquary: "封着余火的石匣，边缘仍带着熔炉刻痕。",
+  ember_royal_seal: "灰烬王庭的旧印玺，象征已经失落的王权。",
 };
 
 function has(tags: readonly ItemTag[], tag: ItemTag): boolean {

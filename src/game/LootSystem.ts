@@ -21,7 +21,6 @@ interface LootTemplate {
   ammoType?: AmmoType;
   medicalStats?: MedicalStats;
   armorStats?: LootItem["armorStats"];
-  forcedRarity?: LootRarity;
 }
 
 const TEMPLATES: LootTemplate[] = [
@@ -51,8 +50,19 @@ const BOSS_RED_TEMPLATE: LootTemplate = {
   baseValue: 220,
   icon: "relic",
   tags: ["red_cargo", "valuable"],
-  forcedRarity: "red",
 };
+
+const RED_CARGO: LootTemplate[] = [
+  { id: "molten_reliquary", name: "熔心圣匣", width: 2, height: 3, baseValue: 172, icon: "relic", tags: ["red_cargo", "valuable"] },
+  { id: "ember_royal_seal", name: "烬王印玺", width: 2, height: 2, baseValue: 138, icon: "relic", tags: ["red_cargo", "valuable"] },
+];
+
+const CHEST_TABLES = {
+  supply: { min: 2, max: 4, red: [0.002, 0.01], rare: [0.02, 0.06], magic: [0.18, 0.25] },
+  reliquary: { min: 3, max: 5, red: [0.008, 0.04], rare: [0.10, 0.19], magic: [0.46, 0.52] },
+  hidden: { min: 3, max: 6, red: [0.015, 0.075], rare: [0.17, 0.30], magic: [0.50, 0.55] },
+  boss: { min: 5, max: 7, red: [0, 0], rare: [0.28, 0.40], magic: [0.62, 0.56] },
+} as const;
 
 function seededValue(seed: number): number {
   let value = seed + 0x6d2b79f5;
@@ -61,16 +71,11 @@ function seededValue(seed: number): number {
   return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
 }
 
-function rarityFor(type: ChestType, roll: number): LootRarity {
-  const weights = {
-    supply: { magic: 0.18, rare: 0.02 },
-    reliquary: { magic: 0.46, rare: 0.1 },
-    hidden: { magic: 0.5, rare: 0.17 },
-    boss: { magic: 0.62, rare: 0.28 },
-  }[type];
-  if (roll < weights.rare) return "rare";
-  if (roll < weights.rare + weights.magic) return "magic";
-  return "common";
+export function chestLootOdds(type: ChestType, corruption: number) {
+  const table = CHEST_TABLES[type];
+  const { intensity } = corruptionEffects(corruption);
+  const weight = ([low, high]: readonly [number, number]) => low * (1 - intensity) + high * intensity;
+  return { red: weight(table.red), rare: weight(table.rare), magic: weight(table.magic) };
 }
 
 export function lootRevealDuration(rarity: LootRarity): number {
@@ -94,20 +99,30 @@ function weaponStatsFor(template: LootTemplate, rarity: LootRarity): WeaponStats
   return { ...base, damage: base.damage + bonuses.damage, attackIntervalMs: Math.round(base.attackIntervalMs / (1 + bonuses.speed)), critChance: bonuses.critChance };
 }
 
-export function generateChestLoot(chestId: string, type: ChestType, seed: number): LootItem[] {
-  const itemCount = type === "boss" ? 5 : type === "reliquary" ? 4 : 3;
+export function generateChestLoot(chestId: string, type: ChestType, seed: number, corruption = 0): LootItem[] {
+  const { min, max } = CHEST_TABLES[type];
+  const itemCount = min + Math.floor(seededValue(seed * 23 + 911) * (max - min + 1));
+  const odds = chestLootOdds(type, corruption);
   const items: LootItem[] = [];
 
   for (let index = 0; index < itemCount; index += 1) {
     const templateRoll = seededValue(seed * 41 + index * 97 + 13);
+    const rarityRoll = seededValue(seed * 67 + index * 131);
+    const supplySlot = type === "supply" && index === 0;
+    const bossSlot = type === "boss" && index === 0;
+    const redChance = supplySlot ? 0 : odds.red;
+    const rarity = bossSlot || rarityRoll < redChance ? "red"
+      : rarityRoll < redChance + odds.rare ? "rare"
+      : rarityRoll < redChance + odds.rare + odds.magic ? "magic" : "common";
     let template: LootTemplate;
-    if (type === "boss" && index === 0) {
+    if (bossSlot) {
       template = BOSS_RED_TEMPLATE;
+    } else if (rarity === "red") {
+      template = RED_CARGO[Math.floor(templateRoll * RED_CARGO.length)];
     } else {
-      const templatePoolSize = type === "supply" && index === 0 ? 3 : TEMPLATES.length;
-      template = TEMPLATES[Math.min(templatePoolSize - 1, Math.floor(templateRoll * templatePoolSize))];
+      const templatePoolSize = supplySlot ? 3 : TEMPLATES.length;
+      template = TEMPLATES[Math.floor(templateRoll * templatePoolSize)];
     }
-    const rarity = template.forcedRarity ?? rarityFor(type, seededValue(seed * 67 + index * 131));
     const multiplier = rarity === "red" ? 8.5 : rarity === "rare" ? 5.5 : rarity === "magic" ? 2.4 : 1;
     const variation = 0.9 + seededValue(seed * 101 + index * 53) * 0.2;
     items.push({

@@ -117,6 +117,7 @@ interface ChestState {
   lid: Phaser.GameObjects.Container;
   glow: Phaser.GameObjects.Image;
   loot: LootItem[];
+  lootCorruption?: number;
   cells: Map<string, ChestGridCell>;
   revealedItemIds: Set<string>;
   opened: boolean;
@@ -338,6 +339,7 @@ export class GameScene extends Phaser.Scene {
       this.chests[0]
     ) {
       const qaChest = this.chests[0];
+      this.rollChestContents(qaChest, 0, 9);
       for (const mob of this.mobs) {
         if (!mob.isBoss && Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, qaChest.container.x, qaChest.container.y) < 360) {
           mob.dead = true;
@@ -371,7 +373,8 @@ export class GameScene extends Phaser.Scene {
 
     if (qaMode?.startsWith("extract")) {
       const bossChest = this.chests.find((chest) => chest.type === "boss");
-      if (bossChest?.loot[0]) {
+      if (bossChest) {
+        this.rollChestContents(bossChest);
         bossChest.revealedItemIds.add(bossChest.loot[0].id);
         this.handleLootTake({ chestId: bossChest.id, itemId: bossChest.loot[0].id });
       }
@@ -1159,9 +1162,9 @@ export class GameScene extends Phaser.Scene {
 
   private createChest(
     id: string, type: ChestType, roomId: number, x: number, y: number,
-    enemyDropSeed?: number,
+    dropped = false,
   ): ChestState {
-    if (enemyDropSeed === undefined) {
+    if (!dropped) {
       this.chestBlockerGroup
         .create(x, y + 10, "solid")
         .setDisplaySize(86, 52)
@@ -1174,12 +1177,18 @@ export class GameScene extends Phaser.Scene {
       type,
       roomId,
       ...createChestArtwork(this, type, x, y),
-      loot: generateChestLoot(id, type, enemyDropSeed ?? roomId * 73 + 19),
+      loot: [],
       cells: new Map(),
       revealedItemIds: new Set<string>(),
       opened: false,
       searchDuration,
     };
+  }
+
+  private rollChestContents(chest: ChestState, corruption = loadoutCorruption(this.loadout), seed?: number): void {
+    if (chest.lootCorruption !== undefined) return;
+    chest.loot = generateChestLoot(chest.id, chest.type, seed ?? Phaser.Math.RND.integer(), corruption);
+    chest.lootCorruption = corruption;
   }
 
   private registerNewChest(chest: ChestState, discovered: boolean): void {
@@ -1248,7 +1257,7 @@ export class GameScene extends Phaser.Scene {
     let nearest: ChestState | undefined;
     let nearestDistance = 118;
     for (const chest of this.chests) {
-      if (!chest.container.active || chest.loot.length === 0) continue;
+      if (!chest.container.active || (chest.opened && chest.loot.length === 0)) continue;
       const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, chest.container.x, chest.container.y);
       if (distance < nearestDistance) {
         nearest = chest;
@@ -1290,6 +1299,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private finishChestSearch(chest: ChestState): void {
+    this.rollChestContents(chest);
     const audioPayload = { containerId: chest.id };
     this.game.events.emit("audio:event", "container.search.loop.stop", audioPayload);
     this.game.events.emit("audio:event", "container.search.complete", audioPayload);
@@ -1397,6 +1407,7 @@ export class GameScene extends Phaser.Scene {
       chestId: chest?.id,
       chestName: chest ? this.chestName(chest.type) : "行囊",
       chestType: chest?.type,
+      chestCorruption: chest?.lootCorruption,
       chestItems: chest?.loot ?? [],
       chestCells: chest?.cells,
       chestPage: this.lootChestPage,
@@ -2276,7 +2287,8 @@ export class GameScene extends Phaser.Scene {
     if (chestType) {
       const { x, y } = mob.sprite;
       const roomId = this.roomAt(x, y)?.id ?? mob.patrol.roomId;
-      const chest = this.createChest(mob.patrol.chestId, chestType, roomId, x, y, Phaser.Math.RND.integer());
+      const chest = this.createChest(mob.patrol.chestId, chestType, roomId, x, y, true);
+      this.rollChestContents(chest, rewardCorruption);
       this.registerNewChest(chest, this.exploredRooms.has(roomId));
       this.spawnChestSparkles(chest);
     }

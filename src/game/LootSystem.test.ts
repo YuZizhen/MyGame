@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
+import { chestLootOdds, generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
 import { corruptionEffects } from "./Corruption";
 
 it("drops supply boxes below 1% and elite boxes below 8%", () => {
@@ -10,18 +10,32 @@ it("drops supply boxes below 1% and elite boxes below 8%", () => {
 });
 
 describe("generateChestLoot", () => {
-  it("reserves red cargo for the boss chest", () => {
+  it.each([
+    ["supply", 2, 4],
+    ["reliquary", 3, 5],
+    ["hidden", 3, 6],
+    ["boss", 5, 7],
+  ] as const)("uses the full item count range for %s", (type, min, max) => {
+    const counts = new Set(Array.from({ length: 180 }, (_, seed) => generateChestLoot("chest", type, seed).length));
+    expect([...counts].sort((a, b) => a - b)).toEqual(Array.from({ length: max - min + 1 }, (_, i) => min + i));
+  });
+
+  it("can roll red cargo in every regular chest and increases the effect with corruption", () => {
     for (const type of ["supply", "reliquary", "hidden"] as const) {
-      for (let seed = 1; seed <= 100; seed += 1) {
-        expect(generateChestLoot(`${type}_${seed}`, type, seed)).not.toContainEqual(
-          expect.objectContaining({ rarity: "red" }),
-        );
-      }
+      const redsAt = (points: number) => Array.from({ length: 2500 }, (_, seed) => generateChestLoot("chest", type, seed, points))
+        .flat().filter((item) => item.rarity === "red");
+      const baseRed = redsAt(0);
+      const boostedRed = redsAt(100);
+      expect(baseRed.length).toBeGreaterThan(0);
+      expect(boostedRed.length).toBeGreaterThan(baseRed.length);
+      expect(boostedRed.every((item) => item.tags.includes("red_cargo") && item.templateId !== "warden_idol")).toBe(true);
+      expect(chestLootOdds(type, 100).rare).toBeGreaterThan(chestLootOdds(type, 0).rare);
+      expect(chestLootOdds(type, 200)).toEqual(chestLootOdds(type, 100));
     }
   });
 
   it("guarantees one 2x3 red idol as the first boss reward", () => {
-    const loot = generateChestLoot("boss_chest", "boss", 42);
+    const loot = generateChestLoot("boss_chest", "boss", 42, 100);
 
     expect(loot[0]).toMatchObject({
       templateId: "warden_idol",
@@ -30,11 +44,12 @@ describe("generateChestLoot", () => {
       height: 3,
       tags: ["red_cargo", "valuable"],
     });
+    expect(loot.filter((item) => item.rarity === "red")).toHaveLength(1);
   });
 
   it("guarantees a rig-compatible combat item in the first supply slot", () => {
     for (let seed = 1; seed <= 50; seed += 1) {
-      const [first] = generateChestLoot(`supply_${seed}`, "supply", seed);
+      const [first] = generateChestLoot(`supply_${seed}`, "supply", seed, 100);
       expect(first.tags.some((tag) => tag === "medicine" || tag === "ammo" || tag === "tactical")).toBe(true);
     }
   });

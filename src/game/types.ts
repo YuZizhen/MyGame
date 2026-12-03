@@ -87,6 +87,7 @@ export interface LootUiState {
   chestId?: string;
   chestName?: string;
   chestType?: ChestType;
+  chestCorruption?: number;
   chestItems: LootItem[];
   chestCells?: ReadonlyMap<string, ChestGridCell>;
   chestPage?: number;

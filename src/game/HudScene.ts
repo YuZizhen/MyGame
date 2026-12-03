@@ -438,7 +438,7 @@ export class HudScene extends Phaser.Scene {
   private drawPauseGuide(): void {
     this.addPauseText(545, 205, "灰烬地穴", { fontSize: "20px", fontStyle: "bold", color: "#e2d4b5" });
     this.addPauseText(545, 240, "单机 PvE 暗黑搜打撤", { fontSize: "13px", color: "#d3923c" });
-    this.addPauseText(545, 278, `携带腐化物资会强化刚交战的小怪，\n同时提高其掉箱概率。${MAX_EFFECTIVE_CORRUPTION} 点达到上限。\n要获得额外掉率，击败时仍需携带腐化。\n\n完整撤离保留全部负载。\n丢包撤离保留武器、已穿戴护甲与胸挂。`, {
+    this.addPauseText(545, 278, `腐化强化刚交战的小怪，也提高其掉箱率。\n地图宝箱按首次开启时的腐化提高品质。\n怪物掉箱及其品质按交战和击败时的较低值。\n增益在 ${MAX_EFFECTIVE_CORRUPTION} 点达到上限。\n\n丢包撤离保留武器、已穿戴护甲与胸挂。`, {
       fontSize: "14px", color: "#aeb8bb", lineSpacing: 6, wordWrap: { width: 335, useAdvancedWrap: true },
     });
     const { normalChestChance, eliteChestChance } = corruptionEffects(this.hudState.corruption);
@@ -1018,6 +1018,11 @@ export class HudScene extends Phaser.Scene {
       wordWrap: { width: size },
     }).setDepth(103);
     this.lootObjects.push(caption);
+    if (state.chestCorruption !== undefined && state.chestCorruption > 0) {
+      this.lootObjects.push(this.add.text(x, 529, `腐化加成已锁定 · ${Math.min(state.chestCorruption, MAX_EFFECTIVE_CORRUPTION)} 点`, {
+        fontFamily: "Microsoft YaHei, sans-serif", fontSize: "13px", color: "#bf90ec",
+      }).setDepth(103));
+    }
     if (state.chestType) {
       const key = chestArtworkKey(state.chestType);
       if (this.textures.exists(key)) {
