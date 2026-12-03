@@ -117,6 +117,7 @@ interface ChestState {
   container: Phaser.GameObjects.Container;
   lid: Phaser.GameObjects.Container;
   glow: Phaser.GameObjects.Image;
+  seamGlow: Phaser.GameObjects.Image;
   loot: LootItem[];
   lootCorruption?: number;
   cells: Map<string, ChestGridCell>;
@@ -469,9 +470,7 @@ export class GameScene extends Phaser.Scene {
         }
         if (this.qaDiscardFirstLoot) {
           this.qaDiscardFirstLoot = false;
-          const payload = { source: "backpack" as const, itemId };
-          this.handleLoadoutItemDiscard(payload);
-          this.handleLoadoutItemDiscard(payload);
+          this.handleLoadoutItemDiscard({ source: "backpack", itemId });
         }
       }
     }
@@ -486,6 +485,7 @@ export class GameScene extends Phaser.Scene {
       if (this.updateChestSearch(time)) this.player.setVelocity(0, 0);
       else this.updatePlayer(time);
     }
+    this.updateChestLights(time);
     this.updateEnemies(time);
     if (this.runState !== "playing") return;
     this.checkRoomDiscovery();
@@ -1236,13 +1236,23 @@ export class GameScene extends Phaser.Scene {
     this.drawChestSearchProgress(nearest, progress);
     nearest.lid.y = -5 * progress;
     nearest.lid.rotation = -0.045 * Math.sin(progress * Math.PI * 4) * (1 - progress * 0.4);
-    nearest.glow.setAlpha(0.16 + progress * 0.36).setScale(0.6 + progress * 0.18);
 
     if (progress >= 1) {
       this.finishChestSearch(nearest);
       return true;
     }
     return true;
+  }
+
+  private updateChestLights(time: number): void {
+    for (const chest of this.chests) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 0.0027 + chest.roomId);
+      const searching = chest === this.searchChest;
+      const hasContents = !chest.opened || chest.loot.length > 0;
+      const intensity = chest.opened ? 0.46 : 1;
+      chest.glow.setAlpha(hasContents ? (0.54 + pulse * 0.20 + (searching ? 0.14 : 0)) * intensity : 0);
+      chest.seamGlow.setAlpha(hasContents ? (0.25 + pulse * 0.26 + (searching ? 0.2 : 0)) * intensity : 0);
+    }
   }
 
   private findNearbyChest(): ChestState | undefined {
@@ -1283,7 +1293,6 @@ export class GameScene extends Phaser.Scene {
     this.game.events.emit("audio:event", "container.search.cancel", payload);
     if (!this.searchChest.opened) {
       this.tweens.add({ targets: this.searchChest.lid, y: 0, rotation: 0, duration: 140 });
-      this.tweens.add({ targets: this.searchChest.glow, alpha: 0.16, scale: 0.6, duration: 180 });
     }
     this.searchChest = undefined;
     this.searchStartedAt = 0;
@@ -1297,7 +1306,6 @@ export class GameScene extends Phaser.Scene {
     this.game.events.emit("audio:event", "container.search.complete", audioPayload);
     chest.opened = true;
     this.tweens.add({ targets: chest.lid, y: -17, scaleY: 0.58, rotation: -0.08, duration: 330, ease: "Back.easeOut" });
-    this.tweens.add({ targets: chest.glow, alpha: 0.5, scale: 0.92, duration: 300, yoyo: true });
     this.spawnChestSparkles(chest);
     const marker = this.mapState.chests.find((entry) => entry.id === chest.id);
     if (marker) {
@@ -1685,18 +1693,15 @@ export class GameScene extends Phaser.Scene {
 
   private handleLoadoutItemDiscard(payload: LoadoutItemPayload & { confirmed?: boolean }): void {
     if (!this.lootPanelOpen) return;
+    const chest = this.activeLootChest;
     const sourceContainer = this.loadout[payload.source];
     const item = sourceContainer
       ? listContainerItems(sourceContainer).find((entry) => entry.id === payload.itemId)
       : undefined;
     if (!item) return;
-    if (!payload.confirmed && (this.pendingDiscard?.itemId !== item.id || this.time.now > this.pendingDiscard.expiresAt)) {
+    if (!chest && !payload.confirmed && (this.pendingDiscard?.itemId !== item.id || this.time.now > this.pendingDiscard.expiresAt)) {
       this.pendingDiscard = { itemId: item.id, expiresAt: this.time.now + 2500 };
-      this.showLoadoutMessage(
-        this.activeLootChest
-          ? `再次右键确认：将 ${item.name} 退回当前宝箱`
-          : `再次右键确认：永久丢弃 ${item.name}`,
-      );
+      this.showLoadoutMessage(`再次右键确认：永久丢弃 ${item.name}`);
       return;
     }
 
@@ -1706,19 +1711,16 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.loadout = result.value.loadout;
-    if (this.activeLootChest) {
+    if (chest) {
       const returnedItem = this.toReturnedLootItem(result.value.item);
-      this.activeLootChest.loot = [
-        ...this.activeLootChest.loot,
-        returnedItem,
-      ];
-      this.activeLootChest.revealedItemIds.add(returnedItem.id);
+      chest.loot = [...chest.loot, returnedItem];
+      chest.revealedItemIds.add(returnedItem.id);
     }
     this.pendingDiscard = undefined;
     this.game.events.emit("audio:event", "inventory.item.place");
     this.emitLootState();
     this.showLoadoutMessage(
-      this.activeLootChest ? `已将 ${item.name} 退回宝箱` : `已丢弃 ${item.name}`,
+      chest ? `已将 ${item.name} 退回宝箱` : `已丢弃 ${item.name}`,
     );
     this.emitHudState();
   }

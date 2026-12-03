@@ -899,22 +899,20 @@ export class HudScene extends Phaser.Scene {
         this.game.events.emit("loadout:item-action", { source: selection.source, itemId: selection.itemId });
       });
       if (selection.source === "rig" || selection.source === "backpack") {
-        const storedSelection = selection as ItemDetailSelection & { source: StoredContainerSlot; confirmingDiscard: boolean };
-        const discardLabel = storedSelection.confirmingDiscard
-          ? state.chestId ? "确认退回宝箱" : "确认永久丢弃"
-          : state.chestId ? "退回当前宝箱" : "丢弃物品";
-        this.createDetailButton(panelX + 118, buttonY, panelWidth - 132, discardLabel, "danger", () => {
-          if (!storedSelection.confirmingDiscard) {
-            this.itemDetailSelection = { ...storedSelection, confirmingDiscard: true };
+        const returning = Boolean(state.chestId);
+        const discardLabel = returning ? "退回当前宝箱" : selection.confirmingDiscard ? "确认永久丢弃" : "丢弃物品";
+        this.createDetailButton(panelX + 118, buttonY, panelWidth - 132, discardLabel, returning ? "primary" : "danger", () => {
+          if (!returning && !selection.confirmingDiscard) {
+            this.itemDetailSelection = { ...selection, confirmingDiscard: true };
             if (this.lootState) this.handleLootState(this.lootState);
             return;
           }
           this.itemDetailSelection = undefined;
           this.registry.set("itemDetailOpen", false);
           this.game.events.emit("loadout:item-discard", {
-            source: storedSelection.source,
-            itemId: storedSelection.itemId,
-            confirmed: true,
+            source: selection.source,
+            itemId: selection.itemId,
+            confirmed: selection.confirmingDiscard,
           });
         });
       }

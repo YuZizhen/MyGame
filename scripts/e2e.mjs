@@ -474,6 +474,10 @@ try {
 
   await page.goto(`${BASE_URL}/?qa=chest`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));
+  await page.waitForFunction(() => {
+    const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").chests[0];
+    return !chest.opened && chest.glow.alpha > 0.5 && chest.seamGlow.alpha > 0.2;
+  });
   await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     Object.assign(scene.chests[0].loot[2], { templateId: "warden_idol", name: "守门人赤红雕像", icon: "relic",
@@ -517,6 +521,10 @@ try {
   }
   await page.keyboard.up("e");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === true);
+  await page.waitForFunction(() => {
+    const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
+    return chest?.opened && chest.loot.length > 0 && chest.glow.alpha > 0 && chest.glow.alpha < 0.5;
+  });
   const initialProgressMetrics = await page.evaluate(() => {
     const fill = window.__ASHEN_GAME__.scene.getScene("HudScene").lootSearchProgressFill;
     return fill ? { width: fill.width, scaleX: fill.scaleX, displayWidth: fill.displayWidth } : null;
@@ -568,6 +576,49 @@ try {
     .some((object) => object.text?.startsWith("腐化 +30 · 拾取后")));
   await page.keyboard.press("Escape");
   await saveArtworkPreview("ashen-chest-revealed.png");
+  const returnedItemId = await page.evaluate((lootId) => {
+    const game = window.__ASHEN_GAME__;
+    const scene = game.scene.getScene("GameScene");
+    return `${scene.runId}:${lootId}`;
+  }, searchedChestLootBefore.itemId);
+  const returnPoint = async () => page.evaluate((itemId) => {
+    const game = window.__ASHEN_GAME__;
+    const item = game.scene.getScene("HudScene").children.getByName(`loadout-item:${itemId}`);
+    const bounds = game.canvas.getBoundingClientRect();
+    return {
+      x: bounds.left + ((item.x + item.width / 2) / 1280) * bounds.width,
+      y: bounds.top + ((item.y + item.height / 2) / 720) * bounds.height,
+    };
+  }, returnedItemId);
+  const detailReturn = await returnPoint();
+  await page.mouse.click(detailReturn.x, detailReturn.y);
+  await clickHudLabel(page, "退回当前宝箱");
+  await page.waitForFunction((itemId) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const chest = scene.activeLootChest;
+    return chest.loot.some((item) => item.instanceId === itemId && chest.revealedItemIds.has(item.id));
+  }, returnedItemId);
+  await page.evaluate((itemId) => {
+    const game = window.__ASHEN_GAME__;
+    const chest = game.scene.getScene("GameScene").activeLootChest;
+    const item = chest.loot.find((item) => item.instanceId === itemId);
+    game.events.emit("loot:take", { chestId: chest.id, itemId: item.id });
+  }, returnedItemId);
+  const rightClickReturn = await returnPoint();
+  await page.mouse.click(rightClickReturn.x, rightClickReturn.y, { button: "right" });
+  await page.waitForFunction((itemId) => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return !scene.pendingDiscard && scene.activeLootChest.loot.some((item) => item.instanceId === itemId);
+  }, returnedItemId);
+  await page.evaluate(() => {
+    const game = window.__ASHEN_GAME__;
+    const chest = game.scene.getScene("GameScene").activeLootChest;
+    for (const item of chest.loot) game.events.emit("loot:take", { chestId: chest.id, itemId: item.id });
+  });
+  await page.waitForFunction(() => {
+    const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
+    return chest?.loot.length === 0 && chest.glow.alpha === 0 && chest.seamGlow.alpha === 0;
+  });
   await page.keyboard.press("e");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === false);
 
@@ -968,6 +1019,9 @@ try {
     return texts.includes("用途") && texts.some((text) => text.includes("价值"));
   });
   await clickHudLabel(page, "丢弃物品");
+  assert(await page.evaluate((itemId) => window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.backpack.pockets
+    .some((pocket) => pocket.placements.some((placement) => placement.item.id === itemId)), discardPoint.itemId),
+  "Permanent discard removed the item before confirmation");
   await clickHudLabel(page, "确认永久丢弃");
   await page.waitForFunction(
     (itemId) => !window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.backpack.pockets
