@@ -63,7 +63,7 @@ const DEFAULT_HUD: HudState = {
 
 const LOOT_HINT = "自动逐件搜索 · 单击查看 · 双击或数字键拾取 · E / Tab / Esc 关闭";
 const CHEST_CELL = 39;
-const LOADOUT_HINT = "单击查看详情 · 拖拽整理 · Shift 点击旋转 · E/Tab/Esc关闭";
+const LOADOUT_HINT = "整理时战斗继续 · 单击查看 · 拖拽整理 · Shift 点击旋转 · E / Tab / Esc 关闭";
 
 interface LoadoutDropZone {
   container: StoredContainerSlot;

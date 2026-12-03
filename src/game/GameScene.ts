@@ -47,6 +47,7 @@ import { generateDungeon } from "./DungeonGenerator";
 import { generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
 import { layoutChestItems, type ChestGridCell } from "./ChestGrid";
 import { createChestArtwork } from "./ChestArtwork";
+import { traceTerrain } from "./TerrainTrace";
 import type {
   ChestType,
   DungeonData,
@@ -477,25 +478,16 @@ export class GameScene extends Phaser.Scene {
 
     if (this.lootPanelOpen) {
       this.player.setVelocity(0, 0);
-      this.stopActiveMobs("loot-panel");
       if (this.loadoutDragActive && !this.input.activePointer.isDown) this.loadoutDragActive = false;
       this.updateLootItemSearch(time);
       this.startNextLootItemSearch();
-      if (time - this.lastHudUpdate >= 100) {
-        this.lastHudUpdate = time;
-        this.emitHudState();
-      }
-      return;
-    }
-
-    this.updateFacing();
-    const searchingChest = this.updateChestSearch(time);
-    if (searchingChest) {
-      this.player.setVelocity(0, 0);
     } else {
-      this.updatePlayer(time);
+      this.updateFacing();
+      if (this.updateChestSearch(time)) this.player.setVelocity(0, 0);
+      else this.updatePlayer(time);
     }
     this.updateEnemies(time);
+    if (this.runState !== "playing") return;
     this.checkRoomDiscovery();
     this.checkBossTrigger();
     this.updateBossCamera();
@@ -2095,7 +2087,7 @@ export class GameScene extends Phaser.Scene {
       if (distance > range + (mob.isBoss ? 45 : 16)) continue;
       const targetAngle = Phaser.Math.Angle.Between(this.player.x, this.player.y, mob.sprite.x, mob.sprite.y);
       const difference = Math.abs(Phaser.Math.Angle.Wrap(targetAngle - this.facing));
-      if (difference > halfArc) continue;
+      if (difference > halfArc || !this.hasLineOfSight(mob.sprite.x, mob.sprite.y)) continue;
       const critical = Math.random() < weaponStats.critChance;
       const baseDamage = mob.isBoss ? weaponStats.damage * (5 / 6) : weaponStats.damage;
       showImpact(this, mob.sprite, targetAngle, critical ? "critical" : "hit");
@@ -2135,7 +2127,9 @@ export class GameScene extends Phaser.Scene {
       .filter((entry) => entry.distance <= range && entry.angle <= Phaser.Math.DegToRad(10) && this.hasLineOfSight(entry.mob.sprite.x, entry.mob.sprite.y))
       .sort((first, second) => first.distance - second.distance)[0];
     const end = target?.mob.sprite ?? this.shotTrailEnd(range);
-    const muzzle = this.hunterArtwork?.shoot(time, weapon);
+    const visualMuzzle = this.hunterArtwork?.shoot(time, weapon);
+    const muzzle = visualMuzzle && this.hasLineOfSight(visualMuzzle.x, visualMuzzle.y)
+      && !traceTerrain(this.dungeon, TILE_SIZE, visualMuzzle, end) ? visualMuzzle : undefined;
     showShot(this, this.player, end, Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y), muzzle);
     this.game.events.emit("audio:event", "player.ranged.shot");
     if (target) {
@@ -2147,33 +2141,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   private shotTrailEnd(range: number): { x: number; y: number } {
-    const cos = Math.cos(this.facing);
-    const sin = Math.sin(this.facing);
-    const steps = Math.max(1, Math.ceil(range / 12));
-    for (let step = 1; step <= steps; step += 1) {
-      const distance = range * step / steps;
-      const x = this.player.x + cos * distance;
-      const y = this.player.y + sin * distance;
-      const column = Math.floor(x / TILE_SIZE);
-      const row = Math.floor(y / TILE_SIZE);
-      if (x < 0 || y < 0 || x >= this.worldWidth || y >= this.worldHeight
-        || this.dungeon.tiles[row * this.dungeon.width + column] !== 1) {
-        return { x, y };
-      }
-    }
-    return { x: this.player.x + cos * range, y: this.player.y + sin * range };
+    const end = { x: this.player.x + Math.cos(this.facing) * range, y: this.player.y + Math.sin(this.facing) * range };
+    return traceTerrain(this.dungeon, TILE_SIZE, this.player, end) ?? end;
   }
 
   private hasLineOfSight(targetX: number, targetY: number): boolean {
-    const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, targetX, targetY);
-    const steps = Math.max(1, Math.ceil(distance / 24));
-    for (let step = 1; step < steps; step += 1) {
-      const ratio = step / steps;
-      const tileX = Math.floor(Phaser.Math.Linear(this.player.x, targetX, ratio) / TILE_SIZE);
-      const tileY = Math.floor(Phaser.Math.Linear(this.player.y, targetY, ratio) / TILE_SIZE);
-      if (this.dungeon.tiles[tileY * this.dungeon.width + tileX] !== 1) return false;
-    }
-    return true;
+    return !traceTerrain(this.dungeon, TILE_SIZE, this.player, { x: targetX, y: targetY });
   }
 
   private startReload(time: number): void {
@@ -2454,7 +2427,7 @@ export class GameScene extends Phaser.Scene {
     return candidates.find(canMove) ?? targetAngle;
   }
 
-  private stopActiveMobs(reason: "loot-panel" | "extraction-panel" | "pause-menu"): void {
+  private stopActiveMobs(reason: "extraction-panel" | "pause-menu"): void {
     this.mobs.forEach((mob, index) => {
       const sprite = mob?.sprite;
       if (!sprite) {
@@ -2494,9 +2467,15 @@ export class GameScene extends Phaser.Scene {
 
   private damagePlayer(amount: number, sourceX: number, sourceY: number): void {
     if (this.runState !== "playing" || this.time.now < this.invulnerableUntil) return;
+    if (!this.hasLineOfSight(sourceX, sourceY)) return;
     const interruptedSearch = Boolean(this.searchChest);
     this.cancelChestSearch();
     this.cancelCombatAction("受击，动作已中断");
+    if (this.lootPanelOpen) {
+      this.searchRequiresRelease = true;
+      this.closeLootPanel();
+      this.game.events.emit("hud:banner", "受到攻击 · 已关闭行囊");
+    }
     if (interruptedSearch) this.searchRequiresRelease = true;
     const equipped = this.loadout.armor;
     if (equipped?.armorStats) {
@@ -2533,7 +2512,7 @@ export class GameScene extends Phaser.Scene {
         this.bossChargeTarget.y,
       );
       mob.sprite.setVelocity(Math.cos(chargeAngle) * 520, Math.sin(chargeAngle) * 520);
-      if (!this.bossChargeHit && distance < 100) {
+      if (!this.bossChargeHit && distance < 100 && this.hasLineOfSight(mob.sprite.x, mob.sprite.y)) {
         this.bossChargeHit = true;
         this.damagePlayer(24, mob.sprite.x, mob.sprite.y);
       }

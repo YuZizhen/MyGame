@@ -960,9 +960,9 @@ try {
     });
     scene.activeLootChest.revealedItemIds.add(item.id);
     scene.emitLootState();
+    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
+    hud.children.getByName(`chest-item:${item.id}`).emit("pointerdown");
   });
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await clickFirstChestItem();
   await page.waitForFunction(() => {
     const game = window.__ASHEN_GAME__;
     const texts = game.scene.getScene("HudScene").lootObjects
@@ -1296,6 +1296,67 @@ try {
     const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
     return chest.lootCorruption === 100 && JSON.stringify(chest.loot) === JSON.stringify(items);
   }, hiddenRoll.items.slice(1)), "Reopening a chest rerolled or restored its loot");
+
+  await page.goto(`${BASE_URL}/?qa=chest`);
+  await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+  const wallCombat = await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const start = run.dungeon.startRoom;
+    const wallIndex = start.centerY * run.dungeon.width + start.centerX + 1;
+    const wallX = (start.centerX + 1) * 64;
+    const y = (start.centerY + 0.5) * 64;
+    const enemy = run.mobs.find((mob) => !mob.dead && mob.kind === "scavenger");
+    const targetX = wallX + 82;
+    const originalTile = run.dungeon.tiles[wallIndex];
+    for (const mob of run.mobs) {
+      if (mob !== enemy && !mob.isBoss && !mob.dead) mob.sprite.disableBody(true, true);
+    }
+    run.player.body.reset(wallX - 18, y);
+    enemy.sprite.body.reset(targetX, y);
+    run.facing = 0;
+    const { hp } = enemy;
+    run.loadout.rangedWeapon = {
+      id: "qa-wall-pistol", definitionId: "service_pistol", name: "制式手枪", width: 1, height: 2,
+      tags: ["weapon"], value: 95, corruption: 0,
+      weaponStats: { kind: "ranged", damage: 10, attackIntervalMs: 320, critChance: 0,
+        range: 720, magazineSize: 12, loadedAmmo: 2, reloadMs: 1200, ammoType: "light" },
+    };
+    const fire = (slot) => {
+      run.selectedWeaponSlot = slot;
+      run.attackReadyAt = 0;
+      run.performAttack(run.time.now);
+    };
+    run.dungeon.tiles[wallIndex] = 2;
+    fire(1);
+    fire(2);
+    run.damagePlayer(10, targetX, y);
+    const blocked = enemy.hp === hp && run.hp === 100 && run.loadout.rangedWeapon.weaponStats.loadedAmmo === 1;
+    const tracerStopped = run.shotTrailEnd(720).x === wallX;
+    run.dungeon.tiles[wallIndex] = originalTile;
+    fire(1);
+    const meleeHit = enemy.hp < hp;
+    const afterMelee = enemy.hp;
+    fire(2);
+    const rangedHit = enemy.hp === afterMelee - 10;
+    enemy.patrol.roomId = start.id;
+    enemy.patrol.home = { x: targetX, y };
+    enemy.attackInterval = 3_000;
+    enemy.windup = 750;
+    document.querySelector("#game-shell").focus();
+    return { blocked, tracerStopped, meleeHit, rangedHit, targetX, homeY: y };
+  });
+  assert(wallCombat.blocked && wallCombat.tracerStopped && wallCombat.meleeHit && wallCombat.rangedHit,
+    `Wall and doorway combat regression: ${JSON.stringify(wallCombat)}`);
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(({ targetX, homeY }) => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const mob = run.mobs.find((candidate) => candidate.patrol?.home.x === targetX && candidate.patrol?.home.y === homeY);
+    return run.lootPanelOpen && !run.time.paused && mob?.sprite.x < targetX - 5;
+  }, wallCombat, { timeout: 4_000 });
+  await page.waitForFunction(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return run.hp < 100 && !run.lootPanelOpen;
+  }, undefined, { timeout: 6_000 });
 
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=chest`);
