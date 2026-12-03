@@ -127,6 +127,15 @@ try {
     }, { gameX: x, gameY: y });
     await page.mouse.click(point.x, point.y);
   };
+  const clickFirstChestItem = async () => {
+    const point = await page.evaluate(() => {
+      const game = window.__ASHEN_GAME__;
+      const item = game.scene.getScene("GameScene").activeLootChest.loot[0];
+      const cell = game.scene.getScene("HudScene").children.getByName(`chest-item:${item.id}`);
+      return { x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 };
+    });
+    await clickGamePoint(point.x, point.y);
+  };
   const runtimeErrors = [];
   page.on("pageerror", (error) => runtimeErrors.push(error.message));
 
@@ -464,6 +473,12 @@ try {
 
   await page.goto(`${BASE_URL}/?qa=chest`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));
+  await page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    Object.assign(scene.chests[0].loot[2], { templateId: "warden_idol", name: "守门人赤红雕像", icon: "relic",
+      width: 2, height: 3, rarity: "red" });
+  });
+  await saveArtworkPreview("ashen-chest-prop.png");
   await page.keyboard.down("e");
   try {
     await page.waitForFunction(
@@ -505,7 +520,7 @@ try {
     const fill = window.__ASHEN_GAME__.scene.getScene("HudScene").lootSearchProgressFill;
     return fill ? { width: fill.width, scaleX: fill.scaleX, displayWidth: fill.displayWidth } : null;
   });
-  assert(initialProgressMetrics?.width === 272, "Loot progress fill must keep a non-zero native width");
+  assert(initialProgressMetrics?.width > 0, "Loot progress fill must keep a non-zero native width");
   assert(
     Number.isFinite(initialProgressMetrics.scaleX) && Number.isFinite(initialProgressMetrics.displayWidth),
     "Loot progress fill produced a non-finite transform",
@@ -513,25 +528,33 @@ try {
   const searchedChestLootBefore = await page.evaluate(
     () => {
       const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
-      return { count: chest.loot.length, itemId: chest.loot[0].id };
+      const largeId = chest.loot[2].id;
+      const cell = window.__ASHEN_GAME__.scene.getScene("HudScene").children.getByName(`chest-item:${largeId}`);
+      return { count: chest.loot.length, itemId: chest.loot[0].id, largeId, largeX: cell.x, largeY: cell.y,
+        footprint: [cell.width, cell.height], largeRevealed: chest.revealedItemIds.has(largeId) };
     },
   );
-  const chestItemPoint = await page.evaluate(() => {
-    const bounds = document.querySelector("canvas").getBoundingClientRect();
-    return { x: bounds.left + (270 / 1280) * bounds.width, y: bounds.top + (222 / 720) * bounds.height };
-  });
-  await page.mouse.click(chestItemPoint.x, chestItemPoint.y);
+  assert(searchedChestLootBefore.footprint.join("x") === "76x115" && !searchedChestLootBefore.largeRevealed,
+    "An unidentified 2x3 item must already occupy six grid cells");
+  await saveArtworkPreview("ashen-chest-search.png");
   await page.waitForFunction(
     (itemId) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.revealedItemIds.has(itemId),
     searchedChestLootBefore.itemId,
   );
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await clickGamePoint(270, 222);
+  await clickFirstChestItem();
   await clickHudLabel(page, "拾取到背包");
   await page.waitForFunction(
     (expected) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.loot.length === expected,
     searchedChestLootBefore.count - 1,
   );
+  await page.waitForFunction(({ largeId, largeX, largeY }) => {
+    const game = window.__ASHEN_GAME__;
+    const chest = game.scene.getScene("GameScene").activeLootChest;
+    const cell = game.scene.getScene("HudScene").children.getByName(`chest-item:${largeId}`);
+    return chest.revealedItemIds.has(largeId) && cell?.x === largeX && cell.y === largeY;
+  }, searchedChestLootBefore);
+  await saveArtworkPreview("ashen-chest-revealed.png");
   await page.keyboard.press("e");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === false);
 
@@ -547,12 +570,14 @@ try {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return { count: scene.activeLootChest.loot.length, itemId: scene.activeLootChest.loot[0].id };
   });
-  await clickGamePoint(270, 222);
+  await clickFirstChestItem();
   await page.waitForTimeout(500);
   if (!await page.evaluate(() => window.__ASHEN_GAME__.registry.get("itemDetailOpen") === true)) {
     await page.evaluate(() => {
-      const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
-      const card = hud.lootObjects.find((object) => object.type === "Rectangle" && object.x === 132 && object.y === 190 && object.width === 276);
+      const game = window.__ASHEN_GAME__;
+      const hud = game.scene.getScene("HudScene");
+      const item = game.scene.getScene("GameScene").activeLootChest.loot[0];
+      const card = hud.children.getByName(`chest-item:${item.id}`);
       card?.emit("pointerdown");
     });
   }
@@ -580,8 +605,10 @@ try {
       && game.scene.getScene("GameScene").lootPanelOpen === true;
   });
   await page.evaluate(() => {
-    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
-    const card = hud.lootObjects.find((object) => object.type === "Rectangle" && object.x === 132 && object.y === 190 && object.width === 276);
+    const game = window.__ASHEN_GAME__;
+    const hud = game.scene.getScene("HudScene");
+    const item = game.scene.getScene("GameScene").activeLootChest.loot[0];
+    const card = hud.children.getByName(`chest-item:${item.id}`);
     card?.emit("pointerdown");
     card?.emit("pointerdown");
   });
@@ -625,8 +652,10 @@ try {
   );
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.evaluate(() => {
-    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
-    const card = hud.lootObjects.find((object) => object.type === "Rectangle" && object.x === 132 && object.y === 190 && object.width === 276);
+    const game = window.__ASHEN_GAME__;
+    const hud = game.scene.getScene("HudScene");
+    const item = game.scene.getScene("GameScene").activeLootChest.loot[0];
+    const card = hud.children.getByName(`chest-item:${item.id}`);
     card?.emit("pointerdown");
   });
   await clickHudLabel(page, "拾取到背包");
@@ -765,7 +794,7 @@ try {
     const fill = window.__ASHEN_GAME__.scene.getScene("HudScene").lootSearchProgressFill;
     return { width: fill.width, scaleX: fill.scaleX, displayWidth: fill.displayWidth };
   });
-  assert(canvasProgressMetrics.width === 272, "Canvas loot progress fill has a zero native width");
+  assert(canvasProgressMetrics.width > 0, "Canvas loot progress fill has a zero native width");
   assert(
     Number.isFinite(canvasProgressMetrics.scaleX) && Number.isFinite(canvasProgressMetrics.displayWidth),
     "Canvas loot progress fill produced a non-finite transform",
@@ -932,16 +961,8 @@ try {
     scene.activeLootChest.revealedItemIds.add(item.id);
     scene.emitLootState();
   });
-  await page.waitForFunction(() => {
-    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
-    return hud.lootObjects.some((object) => typeof object.text === "string" && object.text.includes("预计 ↑"));
-  });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.evaluate(() => {
-    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
-    const card = hud.lootObjects.find((object) => object.type === "Rectangle" && object.x === 132 && object.y === 190 && object.width === 276);
-    card?.emit("pointerdown");
-  });
+  await clickFirstChestItem();
   await page.waitForFunction(() => {
     const game = window.__ASHEN_GAME__;
     const texts = game.scene.getScene("HudScene").lootObjects

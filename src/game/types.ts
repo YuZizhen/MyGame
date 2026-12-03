@@ -1,4 +1,5 @@
 import type { AmmoType, ExtractionMode, ItemIcon, ItemInstance, ItemRarity, ItemTag, LoadoutState, MedicalStats, WeaponStats } from "../domain/loadout";
+import type { ChestGridCell } from "./ChestGrid";
 
 export type TileValue = 0 | 1 | 2;
 export type DungeonRoomShape = "rectangular" | "chamfered" | "cross" | "cavern" | "arena";
@@ -85,7 +86,11 @@ export interface LootUiState {
   open: boolean;
   chestId?: string;
   chestName?: string;
+  chestType?: ChestType;
   chestItems: LootItem[];
+  chestCells?: ReadonlyMap<string, ChestGridCell>;
+  chestPage?: number;
+  chestPages?: number;
   revealedItemIds?: readonly string[];
   searchingItemId?: string;
   searchProgress?: number;

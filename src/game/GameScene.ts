@@ -45,6 +45,8 @@ import {
 } from "../profile/profileStore";
 import { generateDungeon } from "./DungeonGenerator";
 import { generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
+import { layoutChestItems, type ChestGridCell } from "./ChestGrid";
+import { createChestArtwork } from "./ChestArtwork";
 import type {
   ChestType,
   DungeonData,
@@ -112,10 +114,10 @@ interface ChestState {
   type: ChestType;
   roomId: number;
   container: Phaser.GameObjects.Container;
-  lid: Phaser.GameObjects.Graphics;
-  lock: Phaser.GameObjects.Arc;
+  lid: Phaser.GameObjects.Container;
   glow: Phaser.GameObjects.Image;
   loot: LootItem[];
+  cells: Map<string, ChestGridCell>;
   revealedItemIds: Set<string>;
   opened: boolean;
   searchDuration: number;
@@ -235,6 +237,7 @@ export class GameScene extends Phaser.Scene {
   private lootPanelOpen = false;
   private extractionPanelOpen = false;
   private activeLootChest?: ChestState;
+  private lootChestPage = 0;
   private qaLootChest?: ChestState;
   private qaTakeFirstLoot = false;
   private qaMoveFirstToRig = false;
@@ -382,6 +385,7 @@ export class GameScene extends Phaser.Scene {
       this.game.events.off("input:inventory-toggle", this.handleInventoryShortcut, this);
       this.game.events.off("input:loot-close", this.handleLootCloseShortcut, this);
       this.game.events.off("loot:take", this.handleLootTake, this);
+      this.game.events.off("loot:page", this.changeLootPage, this);
       this.game.events.off("loadout:item-action", this.handleLoadoutItemAction, this);
       this.game.events.off("loadout:item-repair", this.handleRepairItem, this);
       this.game.events.off("loadout:item-drop", this.handleLoadoutItemDrop, this);
@@ -393,6 +397,7 @@ export class GameScene extends Phaser.Scene {
       if (this.pauseMenuOpen) this.releasePausedSystems();
     });
     this.game.events.on("loot:take", this.handleLootTake, this);
+    this.game.events.on("loot:page", this.changeLootPage, this);
     this.game.events.on("input:loot-close", this.handleLootCloseShortcut, this);
     this.game.events.on("loadout:item-action", this.handleLoadoutItemAction, this);
     this.game.events.on("loadout:item-repair", this.handleRepairItem, this);
@@ -1163,52 +1168,14 @@ export class GameScene extends Phaser.Scene {
         .setAlpha(0)
         .refreshBody();
     }
-    const color = type === "hidden" ? 0x5c3d68 : type === "reliquary" || type === "boss" ? 0x513c28 : 0x4a2f24;
-    const metal = type === "hidden" ? 0xa56de2 : type === "boss" ? 0xe9a646 : 0x7e8a8d;
-    const glow = this.add
-      .image(0, 0, "soft_glow")
-      .setScale(type === "supply" ? 0.55 : 0.72)
-      .setAlpha(type === "supply" ? 0.12 : 0.22)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const shadow = this.add.ellipse(5, 18, 82, 30, 0x030506, 0.62);
-
-    const body = this.add.graphics();
-    body.fillStyle(0x211713, 0.75).fillRoundedRect(-36, -4, 76, 42, 10);
-    body.fillStyle(color, 1).fillRoundedRect(-34, -8, 68, 40, 8);
-    body.fillStyle(type === "hidden" ? 0x76517d : 0x704735, 0.92).fillRoundedRect(-30, -4, 60, 29, 6);
-    body.lineStyle(4, metal, 0.95).strokeRoundedRect(-34, -8, 68, 40, 8);
-    body.lineStyle(2, 0xb8c0bf, 0.38).beginPath().moveTo(-27, 2).lineTo(27, 2).strokePath();
-    body.lineStyle(2, 0xa06b4e, 0.35).beginPath().moveTo(-22, 12).lineTo(20, 12).strokePath();
-
-    const lid = this.add.graphics();
-    lid.fillStyle(0x120c0a, 0.8).fillRoundedRect(-38, -28, 76, 28, 12);
-    lid.fillStyle(type === "hidden" ? 0x805985 : 0x805441, 1).fillRoundedRect(-35, -30, 70, 27, 12);
-    lid.lineStyle(4, metal, 0.95).strokeRoundedRect(-35, -30, 70, 27, 12);
-    lid.lineStyle(2, 0xd7dcdb, 0.3).beginPath().moveTo(-24, -25).lineTo(23, -25).strokePath();
-    lid.fillStyle(metal, 0.78).fillRoundedRect(-5, -30, 10, 27, 3);
-
-    const lock = this.add.circle(0, -2, 8, type === "hidden" ? 0x9a61d8 : 0xd49a3b, 1).setStrokeStyle(2, 0xffd071, 0.7);
-    const container = this.add.container(x, y, [glow, shadow, body, lid, lock]).setDepth(y);
-    this.tweens.add({
-      targets: lock,
-      alpha: 0.55,
-      scale: 1.08,
-      yoyo: true,
-      repeat: -1,
-      duration: 1150 + (roomId % 4) * 180,
-      ease: "Sine.easeInOut",
-    });
-
     const searchDuration = type === "hidden" ? 2800 : type === "reliquary" ? 2000 : type === "boss" ? 1800 : 1200;
     return {
       id,
       type,
       roomId,
-      container,
-      lid,
-      lock,
-      glow,
+      ...createChestArtwork(this, type, x, y),
       loot: generateChestLoot(id, type, enemyDropSeed ?? roomId * 73 + 19),
+      cells: new Map(),
       revealedItemIds: new Set<string>(),
       opened: false,
       searchDuration,
@@ -1268,12 +1235,6 @@ export class GameScene extends Phaser.Scene {
     this.drawChestSearchProgress(nearest, progress);
     nearest.lid.y = -5 * progress;
     nearest.lid.rotation = -0.045 * Math.sin(progress * Math.PI * 4) * (1 - progress * 0.4);
-    nearest.lock.setFillStyle(Phaser.Display.Color.Interpolate.ColorWithColor(
-      Phaser.Display.Color.ValueToColor(0xd49a3b),
-      Phaser.Display.Color.ValueToColor(0xffd071),
-      100,
-      Math.round(progress * 100),
-    ).color);
     nearest.glow.setAlpha(0.16 + progress * 0.36).setScale(0.6 + progress * 0.18);
 
     if (progress >= 1) {
@@ -1333,7 +1294,6 @@ export class GameScene extends Phaser.Scene {
     this.game.events.emit("audio:event", "container.search.loop.stop", audioPayload);
     this.game.events.emit("audio:event", "container.search.complete", audioPayload);
     chest.opened = true;
-    chest.lock.setAlpha(0.45).setFillStyle(0x666b6b);
     this.tweens.add({ targets: chest.lid, y: -17, scaleY: 0.58, rotation: -0.08, duration: 330, ease: "Back.easeOut" });
     this.tweens.add({ targets: chest.glow, alpha: 0.5, scale: 0.92, duration: 300, yoyo: true });
     this.spawnChestSparkles(chest);
@@ -1396,6 +1356,7 @@ export class GameScene extends Phaser.Scene {
     this.registry.set("lootPanelOpen", true);
     this.pendingDiscard = undefined;
     this.activeLootChest = chest;
+    this.lootChestPage = 0;
     this.emitLootState();
     this.startNextLootItemSearch();
   }
@@ -1427,12 +1388,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   private emitLootState(): void {
+    const chest = this.activeLootChest;
+    if (chest) chest.cells = layoutChestItems(chest.loot, chest.cells);
+    const chestPages = chest ? Math.max(0, ...Array.from(chest.cells.values(), (cell) => cell.page)) + 1 : 1;
+    this.lootChestPage = Phaser.Math.Clamp(this.lootChestPage, 0, chestPages - 1);
     const state: LootUiState = {
       open: this.lootPanelOpen,
-      chestId: this.activeLootChest?.id,
-      chestName: this.activeLootChest ? this.chestName(this.activeLootChest.type) : "行囊",
-      chestItems: this.activeLootChest?.loot ?? [],
-      revealedItemIds: this.activeLootChest ? [...this.activeLootChest.revealedItemIds] : undefined,
+      chestId: chest?.id,
+      chestName: chest ? this.chestName(chest.type) : "行囊",
+      chestType: chest?.type,
+      chestItems: chest?.loot ?? [],
+      chestCells: chest?.cells,
+      chestPage: this.lootChestPage,
+      chestPages,
+      revealedItemIds: chest ? [...chest.revealedItemIds] : undefined,
       searchingItemId: this.lootItemSearch?.itemId,
       searchProgress: this.lootItemSearch
         ? Phaser.Math.Clamp((this.time.now - this.lootItemSearch.startedAt) / this.lootItemSearch.duration, 0, 1)
@@ -1440,6 +1409,12 @@ export class GameScene extends Phaser.Scene {
       loadout: this.loadout,
     };
     this.game.events.emit("loot:state", state);
+  }
+
+  private changeLootPage(page: number): void {
+    if (!this.lootPanelOpen || !this.activeLootChest) return;
+    this.lootChestPage = page;
+    this.emitLootState();
   }
 
   private handleLootTake(payload: { chestId: string; itemId: string }): void {
@@ -1910,7 +1885,9 @@ export class GameScene extends Phaser.Scene {
     const slotCodes = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"];
     const numpadCodes = ["Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5"];
     const slotIndex = Math.max(slotCodes.indexOf(event.code), numpadCodes.indexOf(event.code));
-    const slottedItem = slotIndex < 0 ? undefined : this.activeLootChest?.loot[slotIndex];
+    const chest = this.activeLootChest;
+    const slottedItem = slotIndex < 0 ? undefined : chest?.loot
+      .filter((item) => chest.cells.get(item.id)?.page === this.lootChestPage)[slotIndex];
     if (slottedItem && this.activeLootChest) {
       this.handleLootTake({ chestId: this.activeLootChest.id, itemId: slottedItem.id });
     }

@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import actorsUrl from "../assets/vault-art/actors-v2.png";
+import chestsUrl from "../assets/vault-art/chests.webp";
 import entranceUrl from "../assets/vault-art/entrance.jpg";
 import gatekeeperUrl from "../assets/vault-art/gatekeeper-v2.png";
 import inventoryGearUrl from "../assets/vault-art/inventory-gear.png";
@@ -8,6 +9,7 @@ import materialsUrl from "../assets/vault-art/materials-v2.jpg";
 import sceneryUrl from "../assets/vault-art/scenery-v2.png";
 import { VAULT_ART } from "./VaultArtwork";
 import { INVENTORY_ATLASES, prepareInventoryArtwork } from "./InventoryArtwork";
+import { CHEST_ATLAS, prepareChestArtwork } from "./ChestArtwork";
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -16,6 +18,7 @@ export class BootScene extends Phaser.Scene {
 
   preload(): void {
     this.load.image(VAULT_ART.actors, actorsUrl);
+    this.load.image(CHEST_ATLAS, chestsUrl);
     this.load.image(VAULT_ART.gatekeeper, gatekeeperUrl);
     this.load.image(VAULT_ART.materials, materialsUrl);
     this.load.image(VAULT_ART.scenery, sceneryUrl);
@@ -26,6 +29,7 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     prepareInventoryArtwork(this);
+    prepareChestArtwork(this);
     const qaMode = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("qa") : null;
     this.scene.start(qaMode ? "GameScene" : "HubScene");
   }

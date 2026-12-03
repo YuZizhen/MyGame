@@ -1,6 +1,8 @@
 import Phaser from "phaser";
 import { corruptionEffects, MAX_EFFECTIVE_CORRUPTION } from "./Corruption";
 import { createCorruptionVignette } from "./CorruptionArtwork";
+import { CHEST_GRID_SIZE } from "./ChestGrid";
+import { chestArtworkKey } from "./ChestArtwork";
 import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { repairArmor } from "../domain/armor";
 import {
@@ -59,7 +61,8 @@ const DEFAULT_HUD: HudState = {
   state: "playing",
 };
 
-const LOOT_HINT = "物品会自动逐件搜索 · 单击查看 / 双击拾取 · 拖动指定格位 · E/Tab/Esc关闭";
+const LOOT_HINT = "自动逐件搜索 · 单击查看 · 双击或数字键拾取 · E / Tab / Esc 关闭";
+const CHEST_CELL = 39;
 const LOADOUT_HINT = "单击查看详情 · 拖拽整理 · Shift 点击旋转 · E/Tab/Esc关闭";
 
 interface LoadoutDropZone {
@@ -681,31 +684,7 @@ export class HudScene extends Phaser.Scene {
 
     if (!state.chestId && loadout.backpack) this.drawBackpackPreview(loadout.backpack);
 
-    state.chestItems.slice(0, 5).forEach((item, index) => {
-      const x = 132;
-      const y = 190 + index * 76;
-      this.createChestItemCard(
-        item,
-        state.chestId!,
-        x,
-        y,
-        index + 1,
-        revealedItemIds.has(item.id),
-        state.searchingItemId === item.id,
-        state.searchingItemId === item.id ? state.searchProgress ?? 0 : 0,
-        loadout.weapon,
-      );
-    });
-    if (state.chestItems.length > 5) {
-      const overflow = this.add
-        .text(132, 565, `还有 ${state.chestItems.length - 5} 件，取走上方物品后显示`, {
-          fontFamily: "Microsoft YaHei, sans-serif",
-          fontSize: "13px",
-          color: "#9facb0",
-        })
-        .setDepth(103);
-      this.lootObjects.push(overflow);
-    }
+    if (state.chestId) this.drawChestGrid(state, state.chestId, revealedItemIds);
 
     this.drawLoadout(loadout, true);
     this.drawItemDetail(state);
@@ -1021,26 +1000,95 @@ export class HudScene extends Phaser.Scene {
     this.lootObjects.push(button, text);
   }
 
-  private createChestItemCard(
+  private drawChestGrid(state: LootUiState, chestId: string, revealed: Set<string>): void {
+    const x = 132;
+    const y = 200;
+    const size = CHEST_GRID_SIZE * CHEST_CELL;
+    this.lootGraphics.fillStyle(0x0a0f13, 1).fillRect(x, y, size, size);
+    this.lootGraphics.lineStyle(1, 0x344148, 0.85);
+    for (let i = 0; i <= CHEST_GRID_SIZE; i += 1) {
+      this.lootGraphics.lineBetween(x + i * CHEST_CELL, y, x + i * CHEST_CELL, y + size);
+      this.lootGraphics.lineBetween(x, y + i * CHEST_CELL, x + size, y + i * CHEST_CELL);
+    }
+    const page = state.chestPage ?? 0;
+    const pages = state.chestPages ?? 1;
+    const emptyText = state.chestItems.length === 0 ? "宝箱已清空" : "";
+    const caption = this.add.text(x, 493, emptyText, {
+      fontFamily: "Microsoft YaHei, sans-serif", fontSize: "15px", color: "#aeb9bc",
+      wordWrap: { width: size },
+    }).setDepth(103);
+    this.lootObjects.push(caption);
+    if (state.chestType) {
+      const key = chestArtworkKey(state.chestType);
+      if (this.textures.exists(key)) {
+        const portrait = this.add.image(x + size - 21, 165, key).setDepth(103);
+        portrait.setScale(44 / Math.max(portrait.width, portrait.height));
+        this.lootObjects.push(portrait);
+      }
+    }
+    const items = state.chestItems.filter((item) => state.chestCells?.get(item.id)?.page === page);
+    items.forEach((item, i) => {
+      const cell = state.chestCells!.get(item.id)!;
+      this.createChestItemCell(item, chestId, {
+        x: x + cell.x * CHEST_CELL + 1,
+        y: y + cell.y * CHEST_CELL + 1,
+        width: Math.min(CHEST_GRID_SIZE, item.width) * CHEST_CELL - 2,
+        height: Math.min(CHEST_GRID_SIZE, item.height) * CHEST_CELL - 2,
+      }, i < 5 ? i + 1 : undefined, revealed.has(item.id), state.searchingItemId === item.id,
+      state.searchProgress ?? 0, caption);
+    });
+    if (pages > 1) {
+      const pageLabel = this.add.text(x + size / 2, 550, `${page + 1} / ${pages}`, {
+        fontFamily: "Consolas, monospace", fontSize: "15px", color: "#bec8cb",
+      }).setOrigin(0.5).setDepth(103);
+      this.lootObjects.push(pageLabel);
+      for (const [label, offset, position] of [["‹", -1, x + 18], ["›", 1, x + size - 18]] as const) {
+        const nextPage = page + offset;
+        const enabled = nextPage >= 0 && nextPage < pages;
+        const button = this.add.text(position, 550, label, {
+          fontSize: "23px", color: enabled ? "#ebc18b" : "#52636b",
+          backgroundColor: "#0b1115", padding: { x: 12 },
+        }).setOrigin(0.5).setDepth(103);
+        if (enabled) button.setInteractive({ useHandCursor: true }).on(Phaser.Input.Events.POINTER_DOWN, () => {
+          this.itemDetailSelection = undefined;
+          this.registry.set("itemDetailOpen", false);
+          this.game.events.emit("loot:page", nextPage);
+        });
+        this.lootObjects.push(button);
+      }
+    }
+  }
+
+  private createChestItemCell(
     item: LootItem,
     chestId: string,
-    x: number,
-    y: number,
-    slotNumber: number,
+    anchor: ItemDetailAnchor,
+    slotNumber: number | undefined,
     revealed: boolean,
     searching: boolean,
     searchProgress: number,
-    currentWeapon: ItemInstance | undefined,
+    caption: Phaser.GameObjects.Text,
   ): void {
-    const color = revealed ? this.rarityColor(item.rarity) : searching ? 0xa58d68 : 0x465158;
+    const { x, y, width, height } = anchor;
+    const color = revealed ? this.rarityColor(item.rarity) : searching ? 0xe0af65 : 0x4a555b;
+    const background = revealed ? 0x19252d : searching ? 0x24201c : 0x05080b;
     const card = this.add
-      .rectangle(x, y, 276, 64, revealed ? 0x172027 : 0x050709, 1)
+      .rectangle(x, y, width, height, background, 1)
+      .setName(`chest-item:${item.id}`)
       .setOrigin(0)
       .setStrokeStyle(2, color, 0.9)
       .setDepth(102)
       .setInteractive({ useHandCursor: true });
-    card.on(Phaser.Input.Events.POINTER_OVER, () => card.setFillStyle(revealed ? 0x253139 : 0x101519, 1));
-    card.on(Phaser.Input.Events.POINTER_OUT, () => card.setFillStyle(revealed ? 0x172027 : 0x050709, 1));
+    card.on(Phaser.Input.Events.POINTER_OVER, () => {
+      card.setFillStyle(revealed ? 0x263843 : 0x172127, 1);
+      caption.setText(revealed
+        ? `${item.name}${item.quantity === undefined ? "" : `  ×${item.quantity}`}\n${item.width}×${item.height} · 价值 ${itemCurrentValue(item)}`
+        : `未识别物品  ${item.width}×${item.height}\n点击优先搜索`);
+    });
+    card.on(Phaser.Input.Events.POINTER_OUT, () => {
+      card.setFillStyle(background, 1);
+      caption.setText("");
+    });
     card.on(Phaser.Input.Events.POINTER_DOWN, () => {
       if (!revealed) {
         this.game.events.emit("loot:take", { chestId, itemId: item.id });
@@ -1066,99 +1114,49 @@ export class HudScene extends Phaser.Scene {
             source: "chest",
             chestId,
             itemId: item.id,
-            anchor: { x, y, width: 276, height: 64 },
+            anchor,
           });
         });
       }
     });
-    const icon = this.add.graphics().setDepth(103);
-    if (revealed) this.drawLootIcon(icon, item, x + 32, y + 32, 0.58);
-    else this.drawUnknownLootIcon(icon, item, x + 32, y + 32, searching);
-    const name = this.add
-      .text(x + 62, y + 9, `${slotNumber}. ${revealed ? item.name : "未知物品"}`, {
-        fontFamily: "Microsoft YaHei, sans-serif",
-        fontSize: "16px",
-        fontStyle: "bold",
-        color: revealed ? "#edf1f1" : "#9aa4a8",
-      })
-      .setDepth(103);
-    const detail = this.add
-      .text(
-        x + 62,
-        y + 35,
-        revealed
-          ? this.lootItemDetail(item, currentWeapon)
-          : searching
-            ? `${item.width}×${item.height} · 搜索中 ${Math.round(searchProgress * 100)}%`
-            : `${item.width}×${item.height} · 点击或按 ${slotNumber} 搜索`,
-        {
-        fontFamily: "Microsoft YaHei, sans-serif",
-        fontSize: revealed && item.weaponStats ? "12px" : "14px",
-        color: revealed ? this.lootItemDetailColor(item, currentWeapon) : searching ? "#d5b982" : "#6f7b80",
-        },
-      )
-      .setDepth(103);
+    this.lootObjects.push(card);
+    if (revealed) {
+      const centerX = x + width / 2;
+      const centerY = y + height / 2;
+      const artwork = addInventoryIcon(this, inventoryIcon(item), centerX, centerY, width - 8, height - 8, 103);
+      if (artwork) this.lootObjects.push(artwork);
+      else {
+        const icon = this.add.graphics().setDepth(103);
+        this.drawLootIcon(icon, item, centerX, centerY, (Math.min(width, height) - 8) / 66);
+        this.lootObjects.push(icon);
+      }
+      if (item.quantity !== undefined) {
+        this.lootObjects.push(this.add.text(x + width - 3, y + height - 2, String(item.quantity), {
+          fontFamily: "Consolas, monospace", fontSize: "12px", color: "#e0e5e8", stroke: "#090d10", strokeThickness: 3,
+        }).setOrigin(1, 1).setDepth(104));
+      }
+    }
+    if (slotNumber !== undefined) {
+      this.lootObjects.push(this.add.text(x + 4, y + 3, String(slotNumber), {
+        fontFamily: "Consolas, monospace", fontSize: "11px", color: searching ? "#ebc18b" : "#99a7ad",
+        stroke: "#090d10", strokeThickness: 3,
+      }).setDepth(104));
+    }
     if (searching) {
-      const progressBack = this.add.rectangle(x + 2, y + 59, 272, 3, 0x242d32, 1).setOrigin(0).setDepth(103);
+      const detail = this.add.text(x + width / 2, y + height / 2, `${Math.round(searchProgress * 100)}%`, {
+        fontFamily: "Consolas, monospace", fontSize: "12px", color: "#ebc18b",
+      }).setOrigin(0.5).setDepth(104);
+      const progressBack = this.add.rectangle(x + 4, y + height - 6, width - 8, 3, 0x465057, 1).setOrigin(0).setDepth(103);
       const progressFill = this.add
-        .rectangle(x + 2, y + 59, 272, 3, 0xd69a48, 1)
+        .rectangle(x + 4, y + height - 6, width - 8, 3, 0xd69a48, 1)
         .setOrigin(0)
         .setScale(Phaser.Math.Clamp(searchProgress, 0, 1), 1)
         .setDepth(104);
       this.lootSearchProgressItemId = item.id;
       this.lootSearchProgressFill = progressFill;
       this.lootSearchProgressText = detail;
-      this.lootObjects.push(progressBack, progressFill);
+      this.lootObjects.push(detail, progressBack, progressFill);
     }
-    this.lootObjects.push(card, icon, name, detail);
-  }
-
-  private lootItemDetail(item: LootItem, currentWeapon: ItemInstance | undefined): string {
-    if (!item.weaponStats) {
-      if (item.armorStats) return `耐久 ${item.armorStats.currentDurability}/${item.armorStats.maxDurability} · ${item.armorStats.tier} 级护甲`;
-      if (item.repairStats) return `恢复 ${item.repairStats.restoreAmount} 耐久 · 甲修`;
-      if (item.quantity !== undefined) return `×${item.quantity}/60 发 · ${item.width}×${item.height} · 价值 ${itemCurrentValue(item)}`;
-      if (item.medicalStats) return `恢复 ${item.medicalStats.healAmount} · 使用 ${(item.medicalStats.useTimeMs / 1000).toFixed(1)}秒 · ${item.width}×${item.height}`;
-      const suffix = item.tags.includes("armor") ? " · 战利品" : "";
-      return `${item.width}×${item.height} · 价值 ${item.value}${suffix}`;
-    }
-    if (item.weaponStats.kind === "ranged") {
-      return `伤${item.weaponStats.damage} · 弹匣 ${item.weaponStats.loadedAmmo ?? 0}/${item.weaponStats.magazineSize ?? 0} · 换弹 ${((item.weaponStats.reloadMs ?? 0) / 1000).toFixed(1)}秒\n${item.width}×${item.height} · ${item.weaponStats.ammoType === "rifle" ? "步枪" : "轻型"}弹药`;
-    }
-    const attacksPerSecond = 1000 / item.weaponStats.attackIntervalMs;
-    const candidateDps = weaponDamagePerSecond(item);
-    const currentDps = currentWeapon ? weaponDamagePerSecond(currentWeapon) : undefined;
-    const delta = candidateDps !== undefined && currentDps
-      ? Math.round(((candidateDps / currentDps) - 1) * 100)
-      : undefined;
-    const comparison = delta === undefined ? "未装备武器" : delta === 0 ? "— 持平" : `${delta > 0 ? "↑" : "↓"}${Math.abs(delta)}%`;
-    return `伤${item.weaponStats.damage} · 攻${attacksPerSecond.toFixed(2)}/s · 暴${Math.round(item.weaponStats.critChance * 100)}%\n${item.width}×${item.height} · 预计 ${comparison}`;
-  }
-
-  private lootItemDetailColor(item: LootItem, currentWeapon: ItemInstance | undefined): string {
-    const candidateDps = weaponDamagePerSecond(item);
-    const currentDps = currentWeapon ? weaponDamagePerSecond(currentWeapon) : undefined;
-    if (candidateDps === undefined || currentDps === undefined) return this.rarityTextColor(item.rarity);
-    if (Math.abs(candidateDps - currentDps) < 0.05) return "#879397";
-    return candidateDps > currentDps ? "#69c58f" : "#d87972";
-  }
-
-  private drawUnknownLootIcon(
-    graphics: Phaser.GameObjects.Graphics,
-    item: LootItem,
-    centerX: number,
-    centerY: number,
-    searching: boolean,
-  ): void {
-    const scale = Math.min(1, 34 / Math.max(item.width, item.height));
-    const width = Math.max(14, item.width * 14 * scale);
-    const height = Math.max(14, item.height * 14 * scale);
-    graphics.fillStyle(0x020304, 0.96).fillRoundedRect(centerX - width / 2, centerY - height / 2, width, height, 4);
-    graphics.lineStyle(2, searching ? 0xa58d68 : 0x465158, 0.95);
-    graphics.strokeRoundedRect(centerX - width / 2, centerY - height / 2, width, height, 4);
-    graphics.lineStyle(1, 0x182127, 0.8);
-    graphics.lineBetween(centerX - width / 3, centerY + height / 3, centerX + width / 3, centerY - height / 3);
-    graphics.lineBetween(centerX - width / 3, centerY, centerX, centerY - height / 3);
   }
 
   private handleLootSearchProgress(payload: { itemId: string; progress: number }): void {
@@ -1169,8 +1167,7 @@ export class HudScene extends Phaser.Scene {
     ) return;
     const progress = Phaser.Math.Clamp(payload.progress, 0, 1);
     this.lootSearchProgressFill.setScale(progress, 1);
-    const sizePrefix = this.lootSearchProgressText.text.split(" · ")[0];
-    this.lootSearchProgressText.setText(`${sizePrefix} · 搜索中 ${Math.round(progress * 100)}%`);
+    this.lootSearchProgressText.setText(`${Math.round(progress * 100)}%`);
   }
 
   private drawLoadout(loadout: NonNullable<LootUiState["loadout"]>, dragEnabled: boolean): void {
