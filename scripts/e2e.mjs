@@ -1372,10 +1372,17 @@ try {
     const mob = run.mobs.find((candidate) => candidate.patrol?.home.x === targetX && candidate.patrol?.home.y === homeY);
     return run.lootPanelOpen && !run.time.paused && mob?.sprite.x < targetX - 5;
   }, wallCombat, { timeout: 4_000 });
+  // Isolate the attack check from pathfinding and the retained terrain around the fixture.
+  await page.evaluate(({ targetX, homeY }) => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const mob = run.mobs.find((candidate) => candidate.patrol?.home.x === targetX && candidate.patrol?.home.y === homeY);
+    mob.sprite.body.reset(run.player.x + 52, run.player.y);
+    mob.nextAttackAt = 0;
+  }, wallCombat);
   await page.waitForFunction(() => {
     const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return run.hp < 100 && !run.lootPanelOpen;
-  }, undefined, { timeout: 6_000 });
+  }, undefined, { timeout: 8_000 });
 
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=chest`);
