@@ -540,10 +540,11 @@ try {
   assert(await page.evaluate(() => !window.__ASHEN_GAME__.scene.getScene("HudScene").lootObjects
     .some((object) => object.text === "+30")), "Unidentified loot revealed its corruption early");
   await saveArtworkPreview("ashen-chest-search.png");
-  await page.waitForFunction(
-    (itemId) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.revealedItemIds.has(itemId),
-    searchedChestLootBefore.itemId,
-  );
+  await page.waitForFunction(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const chest = scene.activeLootChest;
+    return chest && !scene.lootItemSearch && chest.revealedItemIds.size === chest.loot.length;
+  });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await clickFirstChestItem();
   await clickHudLabel(page, "拾取到背包");
