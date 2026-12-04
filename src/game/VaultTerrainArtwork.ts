@@ -86,12 +86,19 @@ function paintTerrain(
   const { width, height } = context.canvas;
   context.lineJoin = "round";
   if (tile === TERRAIN_TILES.rock) {
-    const shadow = context.createRadialGradient(width * 0.5, height * 0.74, 3, width * 0.5, height * 0.65, width * 0.59);
-    shadow.addColorStop(0, "rgba(3, 7, 10, 0.78)");
-    shadow.addColorStop(0.75, "rgba(3, 7, 10, 0.52)");
-    shadow.addColorStop(1, "rgba(3, 7, 10, 0.19)");
+    context.save();
+    context.clip(outline);
+    context.fillStyle = "rgba(5, 10, 11, 0.18)";
+    context.fillRect(0, 0, width, height);
+    context.translate(width * 0.51, height * 0.76);
+    context.scale(width * 0.53, height * 0.67);
+    const shadow = context.createRadialGradient(0, 0, 0, 0, 0, 1);
+    shadow.addColorStop(0, "rgba(3, 8, 9, 0.76)");
+    shadow.addColorStop(0.58, "rgba(3, 8, 9, 0.42)");
+    shadow.addColorStop(1, "rgba(3, 8, 9, 0)");
     context.fillStyle = shadow;
-    context.fill(outline);
+    context.fillRect(-1, -1, 2, 2);
+    context.restore();
     return;
   }
 

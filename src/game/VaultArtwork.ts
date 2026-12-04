@@ -53,16 +53,18 @@ export function prepareVaultArtwork(scene: Phaser.Scene): void {
 
   const cave = sourceImage(scene, VAULT_ART.caveProps);
   if (!cave) return;
+  const materials = sourceImage(scene, VAULT_ART.materials);
   // These rectangles separate the fire from its brazier and keep the rock bases intact.
   const frames = [
-    { key: SCENERY_TEXTURES.column, source: [104, 0, 450, 613], size: [340, 480] },
-    { key: SCENERY_TEXTURES.boulders, source: [624, 60, 574, 553], size: [340, 330] },
-    { key: SCENERY_TEXTURES.torchBase, source: [216, 801, 204, 437], size: [114, 254] },
-    { key: SCENERY_TEXTURES.torchFlame, source: [251, 617, 139, 189], size: [91, 125] },
-    { key: SCENERY_TEXTURES.hotRubble, source: [610, 744, 585, 419], size: [340, 237] },
+    { key: SCENERY_TEXTURES.column, source: [104, 0, 450, 613], size: [340, 480], stone: true },
+    { key: SCENERY_TEXTURES.boulders, source: [624, 60, 574, 553], size: [340, 330], stone: true },
+    { key: SCENERY_TEXTURES.torchBase, source: [216, 801, 204, 437], size: [114, 254], stone: false },
+    { key: SCENERY_TEXTURES.torchFlame, source: [251, 617, 139, 189], size: [91, 125], stone: false },
+    { key: SCENERY_TEXTURES.hotRubble, source: [610, 744, 585, 419], size: [340, 237], stone: true },
   ] as const;
-  for (const { key, source: [x, y, width, height], size: [outWidth, outHeight] } of frames) {
-    drawCutout(scene, key, outWidth, outHeight, cave, x, y, width, height);
+  for (const { key, source: [x, y, width, height], size: [outWidth, outHeight], stone } of frames) {
+    const finish = stone && materials ? (output: CanvasRenderingContext2D) => blendCaveStone(output, materials) : undefined;
+    drawCutout(scene, key, outWidth, outHeight, cave, x, y, width, height, false, finish);
   }
   if (!scene.textures.exists(SCENERY_TEXTURES.column)) return;
   const column = scene.textures.get(SCENERY_TEXTURES.column).getSourceImage();
@@ -96,6 +98,40 @@ export function prepareVaultArtwork(scene: Phaser.Scene): void {
   foot.refresh();
 }
 
+function blendCaveStone(output: CanvasRenderingContext2D, materials: HTMLImageElement): void {
+  const { width, height } = output.canvas;
+  const sample = document.createElement("canvas");
+  sample.width = width;
+  sample.height = height;
+  const stone = sample.getContext("2d");
+  if (!stone) return;
+  stone.drawImage(materials, 0, materials.height / 2, materials.width / 2, materials.height / 2, 0, 0, width, height);
+  const quarry = stone.getImageData(0, 0, width, height).data;
+  const sprite = output.getImageData(0, 0, width, height);
+  const rock = sprite.data;
+
+  // Keep the original facets and alpha, bringing in the wall material's grain and color.
+  for (let pixel = 0; pixel < rock.length; pixel += 4) {
+    if (rock[pixel + 3] === 0) continue;
+    const red = rock[pixel];
+    const green = rock[pixel + 1];
+    const blue = rock[pixel + 2];
+    const luma = red * 0.22 + green * 0.66 + blue * 0.12;
+    const heat = Phaser.Math.Clamp((red - blue - 19) / 62, 0, 1);
+    const surface = luma - Math.max(0, luma - 38) * 0.40 + (quarry[pixel + 1] - 42) * 0.21;
+    const x = (pixel / 4) % width;
+    const y = Math.floor(pixel / 4 / width);
+    const footMix = Math.max(0, (y / height - 0.73) / 0.27);
+    const reflectedLight = (1 - x / width) * footMix * 7;
+    const neutral = surface * (1 - footMix * 0.19);
+    const moss = (quarry[pixel + 1] - quarry[pixel]) * 0.32;
+    rock[pixel] = Phaser.Math.Linear(neutral - 4 + reflectedLight, red, heat);
+    rock[pixel + 1] = Phaser.Math.Linear(neutral + moss + reflectedLight * 0.55, green, heat);
+    rock[pixel + 2] = Phaser.Math.Linear(neutral + moss + 1, blue, heat);
+  }
+  output.putImageData(sprite, 0, 0);
+}
+
 function drawCutout(
   scene: Phaser.Scene,
   key: string,
@@ -107,6 +143,7 @@ function drawCutout(
   frameWidth: number,
   frameHeight: number,
   mirror = false,
+  finish?: (output: CanvasRenderingContext2D) => void,
 ): void {
   if (scene.textures.exists(key)) return;
   const frame = document.createElement("canvas");
@@ -148,6 +185,7 @@ function drawCutout(
     output.scale(-1, 1);
   }
   output.drawImage(frame, left, top, trimWidth, trimHeight, leftPadding, topPadding, drawnWidth, drawnHeight);
+  finish?.(output);
   scene.textures.addCanvas(key, canvas);
   if (key === "player-artwork") {
     prepareHunterMovement(scene, canvas, scale, leftPadding - left * scale, topPadding - top * scale);
