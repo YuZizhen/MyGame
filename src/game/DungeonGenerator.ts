@@ -1,4 +1,4 @@
-import type { DungeonData, DungeonRoom, DungeonRoomShape, TileValue } from "./types";
+import { TERRAIN_TILES, type DungeonData, type DungeonRoom, type DungeonRoomShape, type TerrainFeature, type TileValue } from "./types";
 
 export const CANONICAL_DUNGEON_SEED = 20261119;
 const MAP_WIDTH = 144;
@@ -85,23 +85,42 @@ function carveRoom(tiles: TileValue[], room: DungeonRoom): void {
   }
 }
 
-function addRoomObstacles(tiles: TileValue[], room: DungeonRoom, random: SeededRandom): void {
-  if (room.isStart || room.isBoss || room.id % 2 !== 0) return;
-  const formations = room.id % 4 === 0 ? 2 : 1;
-  let placed = 0;
-  for (let attempt = 0; attempt < 18 && placed < formations; attempt += 1) {
-    const x = room.x + random.integer(2, Math.max(2, room.width - 3));
-    const y = room.y + random.integer(2, Math.max(2, room.height - 3));
-    if (Math.abs(x - room.centerX) <= 2 && Math.abs(y - room.centerY) <= 2) continue;
-    const horizontal = random.next() > 0.5;
-    const length = 2;
-    const cells = Array.from({ length }, (_, index) => ({
-      x: x + (horizontal ? index : 0),
-      y: y + (horizontal ? 0 : index),
-    }));
-    if (!cells.every((cell) => tiles[tileIndex(cell.x, cell.y)] === 1)) continue;
-    for (const cell of cells) tiles[tileIndex(cell.x, cell.y)] = 2;
-    placed += 1;
+const TERRAIN_SHAPES = [
+  { tile: TERRAIN_TILES.rock, cells: [[1, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2]] },
+  { tile: TERRAIN_TILES.pit, cells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [1, 2], [2, 2]] },
+  { tile: TERRAIN_TILES.lava, cells: [[1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [3, 1], [2, 2], [3, 2]] },
+] as const;
+
+function placeRoomTerrain(tiles: TileValue[], room: DungeonRoom, random: SeededRandom): TerrainFeature | undefined {
+  const shape = TERRAIN_SHAPES[room.id % TERRAIN_SHAPES.length];
+  const candidates = [];
+  for (let y = room.y + 1; y < room.y + room.height - 1; y += 1) {
+    for (let x = room.x + 1; x < room.x + room.width - 1; x += 1) candidates.push({ x, y });
+  }
+  random.shuffle(candidates);
+
+  function fits(x: number, y: number): boolean {
+    if (x <= room.x || x >= room.x + room.width - 1 || y <= room.y || y >= room.y + room.height - 1) return false;
+    if (Math.abs(x - room.centerX) <= 1 && Math.abs(y - room.centerY) <= 1) return false;
+    // Keep a walkable ring around every feature so narrow corridors and room exits stay clear.
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (tiles[tileIndex(x + dx, y + dy)] !== 1) return false;
+      }
+    }
+    return true;
+  }
+
+  const turns = random.shuffle([false, true]);
+  for (const offsets of [shape.cells, [[0, 0], [1, 0], [0, 1], [1, 1]]]) {
+    for (const swapAxes of turns) {
+      for (const origin of candidates) {
+        const cells = offsets.map(([x, y]) => ({ x: origin.x + (swapAxes ? y : x), y: origin.y + (swapAxes ? x : y) }));
+        if (!cells.every(({ x, y }) => fits(x, y))) continue;
+        for (const { x, y } of cells) tiles[tileIndex(x, y)] = shape.tile;
+        return { tile: shape.tile, cells };
+      }
+    }
   }
 }
 
@@ -163,15 +182,6 @@ function pruneDisconnectedTerrain(tiles: TileValue[], startX: number, startY: nu
   for (let index = 0; index < tiles.length; index += 1) {
     if (tiles[index] === 1 && !reachable.has(index)) tiles[index] = 0;
   }
-  for (let y = 1; y < MAP_HEIGHT - 1; y += 1) {
-    for (let x = 1; x < MAP_WIDTH - 1; x += 1) {
-      const index = tileIndex(x, y);
-      if (tiles[index] !== 2) continue;
-      const touchesFloor = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]
-        .some(([nextX, nextY]) => tiles[tileIndex(nextX, nextY)] === 1);
-      if (!touchesFloor) tiles[index] = 0;
-    }
-  }
 }
 
 export function generateDungeon(): DungeonData {
@@ -216,7 +226,6 @@ export function generateDungeon(): DungeonData {
   }
 
   rooms.forEach((room) => carveRoom(tiles, room));
-  rooms.forEach((room) => addRoomObstacles(tiles, room, random));
 
   const connections: Array<[number, number]> = [];
   const connectionKeys = new Set<string>();
@@ -279,15 +288,23 @@ export function generateDungeon(): DungeonData {
   }
 
   pruneDisconnectedTerrain(tiles, rooms[startId].centerX, rooms[startId].centerY);
+  const dropPackExitRoom = rooms[roomId(GRID_COLUMNS - 1, GRID_ROWS - 1)];
+  const terrain: TerrainFeature[] = [];
+  for (const room of rooms) {
+    if (room.isStart || room.isBoss || room === dropPackExitRoom || room.id % 4 === 3) continue;
+    const feature = placeRoomTerrain(tiles, room, random);
+    if (feature) terrain.push(feature);
+  }
 
   return {
     width: MAP_WIDTH,
     height: MAP_HEIGHT,
     tiles,
+    terrain,
     rooms,
     startRoom: rooms[startId],
     bossRoom: rooms[roomId(GRID_COLUMNS - 1, 0)],
-    dropPackExitRoom: rooms[roomId(GRID_COLUMNS - 1, GRID_ROWS - 1)],
+    dropPackExitRoom,
     connections,
   };
 }

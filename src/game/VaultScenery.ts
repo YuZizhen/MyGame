@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import type { DungeonData } from "./types";
 import { SCENERY_TEXTURES } from "./VaultArtwork";
 
-export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, tileSize: number): void {
+export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, tileSize: number): { x: number; y: number }[] {
   const { tiles, width, height, rooms } = dungeon;
   const corridor = Uint8Array.from(tiles, (tile) => Number(tile === 1));
   for (const room of rooms) {
@@ -12,7 +12,7 @@ export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, til
   }
 
   const floor = scene.add.graphics().setDepth(-980).setName("vault-corridor-floor");
-  floor.fillStyle(0x80c1ba, 0.16);
+  floor.fillStyle(0x9aacaa, 0.11);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       if (!corridor[y * width + x]) continue;
@@ -22,7 +22,8 @@ export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, til
     }
   }
 
-  const lights = scene.add.graphics().setDepth(-949).setName("vault-passage-lights");
+  const lanterns: { x: number; y: number }[] = [];
+  if (!scene.textures.exists(SCENERY_TEXTURES.lantern)) return lanterns;
   // A passage needs walkable tiles on both sides of the room boundary.
   const markOpenings = (start: number, end: number, edge: number, horizontal: boolean) => {
     const floorAt = (along: number, across: number) => horizontal
@@ -34,13 +35,17 @@ export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, til
       const first = along;
       while (along + 1 < end && openAt(along + 1)) along += 1;
       if (along - first < 1) continue;
-      for (const side of [first * tileSize + 13, (along + 1) * tileSize - 13]) {
+      for (const side of [first * tileSize - 11, (along + 1) * tileSize + 11]) {
         const x = horizontal ? side : edge * tileSize;
         const y = horizontal ? edge * tileSize : side;
-        lights.fillStyle(0x65cabd, 0.15).fillEllipse(x, y, horizontal ? 38 : 70, horizontal ? 70 : 38);
-        lights.fillStyle(0x121e20, 0.96).fillRoundedRect(x - 7, y - 7, 14, 14, 4);
-        lights.fillStyle(0x5dbbab, 0.94).fillCircle(x, y, 5);
-        lights.fillStyle(0xd7fff3, 1).fillCircle(x, y, 2.5);
+        if (lanterns.some((post) => Math.hypot(x - post.x, y - post.y) < tileSize * 0.75)) continue;
+        lanterns.push({ x, y });
+        scene.add.image(x, y, SCENERY_TEXTURES.lantern)
+          .setOrigin(0.5, 0.88).setDisplaySize(72, 72).setDepth(y).setName("vault-passage-lantern");
+        scene.add.image(x, y - 32, "soft_glow")
+          .setScale(0.82).setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.52);
+        scene.add.image(x, y + 9, "soft_glow")
+          .setScale(1.35, 0.77).setDepth(-958).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.35);
       }
     }
   };
@@ -50,9 +55,12 @@ export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, til
     markOpenings(room.y, room.y + room.height, room.x, false);
     markOpenings(room.y, room.y + room.height, room.x + room.width, false);
   }
+  return lanterns;
 }
 
-export function dressVaultWalls(scene: Phaser.Scene, dungeon: DungeonData, tileSize: number): void {
+export function dressVaultWalls(
+  scene: Phaser.Scene, dungeon: DungeonData, tileSize: number, passageLanterns: { x: number; y: number }[],
+): void {
   if (!scene.textures.exists(SCENERY_TEXTURES.pier) || !scene.textures.exists(SCENERY_TEXTURES.lantern)) return;
   const { tiles, width } = dungeon;
   const used = new Set<number>();
@@ -76,6 +84,7 @@ export function dressVaultWalls(scene: Phaser.Scene, dungeon: DungeonData, tileS
       const lantern = room.isBoss || room.isStart ? index !== 1 : index === room.id % 2;
       const x = (edge.x + 0.5) * tileSize;
       const y = edge.y * tileSize;
+      if (passageLanterns.some((post) => Math.hypot(post.x - x, post.y - y) < tileSize * 1.25)) return;
       const size = lantern ? 92 : 118;
       scene.add.image(x, y - 4, lantern ? SCENERY_TEXTURES.lantern : SCENERY_TEXTURES.pier)
         .setOrigin(0.5, 0.88).setDisplaySize(size, size).setDepth(-955);

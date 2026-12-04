@@ -1,8 +1,15 @@
 import type { AmmoType, ExtractionMode, ItemIcon, ItemInstance, ItemRarity, ItemTag, LoadoutState, MedicalStats, WeaponStats } from "../domain/loadout";
 import type { ChestGridCell } from "./ChestGrid";
 
-export type TileValue = 0 | 1 | 2;
+export const TERRAIN_TILES = { rock: 2, pit: 3, lava: 4 } as const;
+export type TerrainTile = typeof TERRAIN_TILES[keyof typeof TERRAIN_TILES];
+export type TileValue = 0 | 1 | TerrainTile;
 export type DungeonRoomShape = "rectangular" | "chamfered" | "cross" | "cavern" | "arena";
+
+export interface TerrainFeature {
+  tile: TerrainTile;
+  cells: { x: number; y: number }[];
+}
 
 export interface DungeonRoom {
   id: number;
@@ -23,6 +30,7 @@ export interface DungeonData {
   width: number;
   height: number;
   tiles: TileValue[];
+  terrain: TerrainFeature[];
   rooms: DungeonRoom[];
   startRoom: DungeonRoom;
   bossRoom: DungeonRoom;

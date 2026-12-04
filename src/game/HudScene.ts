@@ -20,6 +20,7 @@ import {
   type StoredContainerSlot,
 } from "../domain/loadout";
 import { compareWeaponStats, describeItem, type WeaponComparisonDirection } from "./itemPresentation";
+import { TERRAIN_TILES } from "./types";
 import type {
   ExtractionOutcomeUi,
   ExtractionPreview,
@@ -1731,8 +1732,11 @@ export class HudScene extends Phaser.Scene {
         const index = y * mapState.width + x;
         if (!mapState.explored[index]) continue;
         const tile = mapState.tiles[index];
-        const color = tile === 1 ? 0x7c898e : tile === 2 ? 0x493a35 : 0x4b1c14;
-        const alpha = tile === 1 ? 0.78 : tile === 2 ? 0.72 : 0.45;
+        const color = tile === 1 ? 0x7c898e
+          : tile === TERRAIN_TILES.rock ? 0x65534b
+            : tile === TERRAIN_TILES.pit ? 0x202630
+              : tile === TERRAIN_TILES.lava ? 0xb44720 : 0x4b1c14;
+        const alpha = tile === 0 ? 0.45 : 0.78;
         this.minimapGraphics.fillStyle(color, alpha);
         this.minimapGraphics.fillRect(
           mapX + x * scale,

@@ -5,6 +5,7 @@ import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
 import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
 import { dressVaultWalls, markVaultPassages } from "./VaultScenery";
+import { drawVaultTerrain } from "./VaultTerrainArtwork";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
   ASSAULT_RIG,
@@ -713,7 +714,7 @@ export class GameScene extends Phaser.Scene {
       return false;
     };
     const hasMaterialArt = drawMaterialLayer(this, this.dungeon, TILE_SIZE, isLavaEdge);
-    const hasScenery = this.textures.exists(SCENERY_TEXTURES.rubble);
+    const hasScenery = this.textures.exists(SCENERY_TEXTURES.lantern);
 
     // 不可进入的岩浆外缘：深色熔岩带先连成片，再叠少量亮纹，避免出现方格贴图感。
     for (let y = 0; y < this.dungeon.height; y += 1) {
@@ -823,57 +824,6 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 室内焦岩阻挡与碰撞使用同一 tile，避免出现能穿过的立体装饰或不可见空气墙。
-    for (let y = 0; y < this.dungeon.height; y += 1) {
-      for (let x = 0; x < this.dungeon.width; x += 1) {
-        if (tileAt(x, y) !== 2) continue;
-        const left = x * TILE_SIZE;
-        const top = y * TILE_SIZE;
-        const right = left + TILE_SIZE;
-        const bottom = top + TILE_SIZE;
-        const centerX = left + TILE_SIZE / 2;
-        const centerY = top + TILE_SIZE / 2;
-        // Outline only the exposed sides of the blocked footprint, keeping adjacent rubble connected.
-        const edges = [
-          { tile: tileAt(x, y - 1), x: left, y: top, width: TILE_SIZE, height: 6 },
-          { tile: tileAt(x, y + 1), x: left, y: bottom - 6, width: TILE_SIZE, height: 6 },
-          { tile: tileAt(x - 1, y), x: left, y: top, width: 6, height: TILE_SIZE },
-          { tile: tileAt(x + 1, y), x: right - 6, y: top, width: 6, height: TILE_SIZE },
-        ];
-        graphics.fillStyle(0x210f0c, 0.66).fillRect(left, top, TILE_SIZE, TILE_SIZE);
-        graphics.fillStyle(0xc77654, 0.68);
-        for (const edge of edges) {
-          if (edge.tile === 1) graphics.fillRect(edge.x, edge.y, edge.width, edge.height);
-        }
-        if (hasScenery) {
-          graphics.fillStyle(0x030505, 0.7).fillEllipse(centerX + 4, centerY + 15, 66, 34);
-          this.add.image(centerX, centerY - 5, SCENERY_TEXTURES.rubble)
-            .setDisplaySize(TILE_SIZE + 5, TILE_SIZE + 5).setFlipX((x + y) % 2 === 0)
-            .setDepth(centerY).setTint(0xffd2ba);
-          continue;
-        }
-        const points: Phaser.Geom.Point[] = [];
-        for (let point = 0; point < 9; point += 1) {
-          const angle = (point / 9) * Math.PI * 2;
-          const radius = 24 + ((x * 19 + y * 23 + point * 11) % 9);
-          points.push(new Phaser.Geom.Point(
-            centerX + Math.cos(angle) * radius,
-            centerY + Math.sin(angle) * radius * 0.78,
-          ));
-        }
-        graphics.fillStyle(0x080706, 0.68).fillEllipse(centerX + 6, centerY + 17, 68, 27);
-        graphics.fillStyle(0x242326, 1).fillPoints(points, true);
-        graphics.lineStyle(3, 0x4f5150, 0.82).strokePoints(points, true);
-        graphics.fillStyle(0x373638, 0.88).fillEllipse(centerX - 7, centerY - 8, 31, 17);
-        graphics.lineStyle(2, 0x8e3820, 0.7)
-          .beginPath()
-          .moveTo(centerX - 17, centerY + 1)
-          .lineTo(centerX - 2, centerY + 8)
-          .lineTo(centerX + 13, centerY + 2)
-          .strokePath();
-      }
-    }
-
     // 少量余烬裂缝与碎石让相同轮廓的房间仍有局部差异。
     for (let y = 1; y < this.dungeon.height - 1; y += 1) {
       for (let x = 1; x < this.dungeon.width - 1; x += 1) {
@@ -926,8 +876,9 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    markVaultPassages(this, this.dungeon, TILE_SIZE);
-    dressVaultWalls(this, this.dungeon, TILE_SIZE);
+    drawVaultTerrain(this, this.dungeon.terrain, TILE_SIZE);
+    const passageLanterns = markVaultPassages(this, this.dungeon, TILE_SIZE);
+    dressVaultWalls(this, this.dungeon, TILE_SIZE, passageLanterns);
 
     for (const room of this.dungeon.rooms) {
       if (!room.isBoss) continue;

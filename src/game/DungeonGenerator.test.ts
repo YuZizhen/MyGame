@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateDungeon } from "./DungeonGenerator";
+import { TERRAIN_TILES } from "./types";
 
 function reachableFloorCount(dungeon: ReturnType<typeof generateDungeon>): Set<number> {
   const startIndex = dungeon.startRoom.centerY * dungeon.width + dungeon.startRoom.centerX;
@@ -37,15 +38,21 @@ describe("generateDungeon", () => {
     expect(first.dropPackExitRoom.id).not.toBe(first.bossRoom.id);
   });
 
-  it("uses varied irregular room silhouettes and solid interior obstacles", () => {
+  it("uses varied irregular room silhouettes and distinct interior terrain", () => {
     const dungeon = generateDungeon();
     const shapes = new Set(dungeon.rooms.map((room) => room.shape));
-    const obstacleCount = dungeon.tiles.filter((tile) => tile === 2).length;
 
     expect(shapes.size).toBeGreaterThanOrEqual(4);
     expect(shapes.has("arena")).toBe(true);
     expect(dungeon.rooms.filter((room) => room.shape !== "rectangular").length).toBeGreaterThan(10);
-    expect(obstacleCount).toBeGreaterThanOrEqual(14);
+    expect(new Set(dungeon.terrain.map(({ tile }) => tile))).toEqual(new Set(Object.values(TERRAIN_TILES)));
+    expect(dungeon.terrain.some(({ cells }) => cells.length >= 6)).toBe(true);
+    for (const { tile, cells } of dungeon.terrain) {
+      expect(cells.length).toBeGreaterThanOrEqual(4);
+      for (const { x, y } of cells) expect(dungeon.tiles[y * dungeon.width + x]).toBe(tile);
+    }
+    expect(dungeon.tiles.filter((tile) => tile > 1).length)
+      .toBe(dungeon.terrain.reduce((count, feature) => count + feature.cells.length, 0));
     expect(dungeon.tiles[dungeon.startRoom.centerY * dungeon.width + dungeon.startRoom.centerX]).toBe(1);
     expect(dungeon.tiles[dungeon.bossRoom.centerY * dungeon.width + dungeon.bossRoom.centerX]).toBe(1);
     expect(dungeon.tiles[dungeon.dropPackExitRoom.centerY * dungeon.width + dungeon.dropPackExitRoom.centerX]).toBe(1);

@@ -188,7 +188,8 @@ try {
       && heroVisual?.width === 164 && heroVisual.displayWidth === scene.player.displayWidth
       && scene.children.list.some((object) => object.texture?.key === "vault-lantern-plinth")
       && scene.children.getByName("vault-corridor-floor")?.commandBuffer.length > 0
-      && scene.children.getByName("vault-passage-lights")?.commandBuffer.length > 0
+      && scene.children.getByName("vault-passage-lantern")?.texture.key === "vault-lantern-plinth"
+      && [2, 3, 4].every((tile) => scene.children.getByName(`vault-terrain:${tile}`))
       && scene.children.getByName("vault-arena-seal");
   }), "Generated gameplay artwork failed to load or altered the hunter's collision frame");
   await saveArtworkPreview("ashen-dungeon.png");
