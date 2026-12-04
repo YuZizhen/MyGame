@@ -4,7 +4,7 @@ import { corruptionEffects, itemCorruption } from "./Corruption";
 import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
 import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
-import { dressVaultWalls } from "./VaultScenery";
+import { dressVaultWalls, markVaultPassages } from "./VaultScenery";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
   ASSAULT_RIG,
@@ -118,6 +118,7 @@ interface ChestState {
   lid: Phaser.GameObjects.Container;
   glow: Phaser.GameObjects.Image;
   seamGlow: Phaser.GameObjects.Image;
+  marker: Phaser.GameObjects.Graphics;
   loot: LootItem[];
   lootCorruption?: number;
   cells: Map<string, ChestGridCell>;
@@ -826,13 +827,29 @@ export class GameScene extends Phaser.Scene {
     for (let y = 0; y < this.dungeon.height; y += 1) {
       for (let x = 0; x < this.dungeon.width; x += 1) {
         if (tileAt(x, y) !== 2) continue;
-        const centerX = (x + 0.5) * TILE_SIZE;
-        const centerY = (y + 0.5) * TILE_SIZE;
+        const left = x * TILE_SIZE;
+        const top = y * TILE_SIZE;
+        const right = left + TILE_SIZE;
+        const bottom = top + TILE_SIZE;
+        const centerX = left + TILE_SIZE / 2;
+        const centerY = top + TILE_SIZE / 2;
+        // Outline only the exposed sides of the blocked footprint, keeping adjacent rubble connected.
+        const edges = [
+          { tile: tileAt(x, y - 1), x: left, y: top, width: TILE_SIZE, height: 6 },
+          { tile: tileAt(x, y + 1), x: left, y: bottom - 6, width: TILE_SIZE, height: 6 },
+          { tile: tileAt(x - 1, y), x: left, y: top, width: 6, height: TILE_SIZE },
+          { tile: tileAt(x + 1, y), x: right - 6, y: top, width: 6, height: TILE_SIZE },
+        ];
+        graphics.fillStyle(0x210f0c, 0.66).fillRect(left, top, TILE_SIZE, TILE_SIZE);
+        graphics.fillStyle(0xc77654, 0.68);
+        for (const edge of edges) {
+          if (edge.tile === 1) graphics.fillRect(edge.x, edge.y, edge.width, edge.height);
+        }
         if (hasScenery) {
           graphics.fillStyle(0x030505, 0.7).fillEllipse(centerX + 4, centerY + 15, 66, 34);
           this.add.image(centerX, centerY - 5, SCENERY_TEXTURES.rubble)
             .setDisplaySize(TILE_SIZE + 5, TILE_SIZE + 5).setFlipX((x + y) % 2 === 0)
-            .setDepth(centerY);
+            .setDepth(centerY).setTint(0xffd2ba);
           continue;
         }
         const points: Phaser.Geom.Point[] = [];
@@ -909,7 +926,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    for (const room of this.dungeon.rooms) this.drawRoomDoorways(graphics, room, isFloor);
+    markVaultPassages(this, this.dungeon, TILE_SIZE);
     dressVaultWalls(this, this.dungeon, TILE_SIZE);
 
     for (const room of this.dungeon.rooms) {
@@ -927,40 +944,6 @@ export class GameScene extends Phaser.Scene {
         const angle = (index / 8) * Math.PI * 2;
         graphics.fillStyle(0x36b7a2, 0.45);
         graphics.fillCircle(centerX + Math.cos(angle) * 300, centerY + Math.sin(angle) * 300, 10);
-      }
-    }
-  }
-
-  private drawRoomDoorways(
-    graphics: Phaser.GameObjects.Graphics,
-    room: DungeonRoom,
-    isFloor: (x: number, y: number) => boolean,
-  ): void {
-    const doorways: Array<{ x: number; y: number; horizontal: boolean }> = [];
-    for (let x = room.x + 1; x < room.x + room.width - 1; x += 1) {
-      if (isFloor(x, room.y - 1) && !isFloor(x - 1, room.y - 1)) doorways.push({ x: (x + 1) * TILE_SIZE, y: room.y * TILE_SIZE, horizontal: true });
-      const bottomY = room.y + room.height;
-      if (isFloor(x, bottomY) && !isFloor(x - 1, bottomY)) doorways.push({ x: (x + 1) * TILE_SIZE, y: bottomY * TILE_SIZE, horizontal: true });
-    }
-    for (let y = room.y + 1; y < room.y + room.height - 1; y += 1) {
-      if (isFloor(room.x - 1, y) && !isFloor(room.x - 1, y - 1)) doorways.push({ x: room.x * TILE_SIZE, y: (y + 1) * TILE_SIZE, horizontal: false });
-      const rightX = room.x + room.width;
-      if (isFloor(rightX, y) && !isFloor(rightX, y - 1)) doorways.push({ x: rightX * TILE_SIZE, y: (y + 1) * TILE_SIZE, horizontal: false });
-    }
-
-    for (const doorway of doorways) {
-      const bossDoor = room.isBoss;
-      const accent = bossDoor ? 0x45c4b1 : 0xd98632;
-      if (doorway.horizontal) {
-        graphics.fillStyle(0x11171a, 0.72).fillRect(doorway.x - 95, doorway.y - 18, 190, 36);
-        graphics.fillStyle(0x465057, 0.95).fillRoundedRect(doorway.x - 82, doorway.y - 8, 164, 16, 5);
-        graphics.fillStyle(accent, bossDoor ? 0.8 : 0.46).fillCircle(doorway.x - 86, doorway.y, bossDoor ? 9 : 6);
-        graphics.fillCircle(doorway.x + 86, doorway.y, bossDoor ? 9 : 6);
-      } else {
-        graphics.fillStyle(0x11171a, 0.72).fillRect(doorway.x - 18, doorway.y - 95, 36, 190);
-        graphics.fillStyle(0x465057, 0.95).fillRoundedRect(doorway.x - 8, doorway.y - 82, 16, 164, 5);
-        graphics.fillStyle(accent, bossDoor ? 0.8 : 0.46).fillCircle(doorway.x, doorway.y - 86, bossDoor ? 9 : 6);
-        graphics.fillCircle(doorway.x, doorway.y + 86, bossDoor ? 9 : 6);
       }
     }
   }
@@ -1252,6 +1235,7 @@ export class GameScene extends Phaser.Scene {
       const intensity = chest.opened ? 0.46 : 1;
       chest.glow.setAlpha(hasContents ? (0.54 + pulse * 0.20 + (searching ? 0.14 : 0)) * intensity : 0);
       chest.seamGlow.setAlpha(hasContents ? (0.25 + pulse * 0.26 + (searching ? 0.2 : 0)) * intensity : 0);
+      chest.marker.setVisible(hasContents && !searching).setAlpha(chest.opened ? 0.66 : 0.92);
     }
   }
 

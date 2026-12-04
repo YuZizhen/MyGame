@@ -187,6 +187,8 @@ try {
       && scene.player.height === 72 && scene.player.body.radius === 18
       && heroVisual?.width === 164 && heroVisual.displayWidth === scene.player.displayWidth
       && scene.children.list.some((object) => object.texture?.key === "vault-lantern-plinth")
+      && scene.children.getByName("vault-corridor-floor")?.commandBuffer.length > 0
+      && scene.children.getByName("vault-passage-lights")?.commandBuffer.length > 0
       && scene.children.getByName("vault-arena-seal");
   }), "Generated gameplay artwork failed to load or altered the hunter's collision frame");
   await saveArtworkPreview("ashen-dungeon.png");
@@ -476,7 +478,7 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));
   await page.waitForFunction(() => {
     const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").chests[0];
-    return !chest.opened && chest.glow.alpha > 0.5 && chest.seamGlow.alpha > 0.2;
+    return !chest.opened && chest.glow.alpha > 0.5 && chest.seamGlow.alpha > 0.2 && chest.marker.visible;
   });
   await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -617,7 +619,7 @@ try {
   });
   await page.waitForFunction(() => {
     const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
-    return chest?.loot.length === 0 && chest.glow.alpha === 0 && chest.seamGlow.alpha === 0;
+    return chest?.loot.length === 0 && chest.glow.alpha === 0 && chest.seamGlow.alpha === 0 && !chest.marker.visible;
   });
   await page.keyboard.press("e");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === false);

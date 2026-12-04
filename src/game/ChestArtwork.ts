@@ -52,7 +52,7 @@ export function prepareChestArtwork(scene: Phaser.Scene): void {
 }
 
 export function createChestArtwork(scene: Phaser.Scene, type: ChestType, x: number, y: number) {
-  const { size, accent } = FRAMES[type];
+  const { size, accent, lid: lidHeight, width } = FRAMES[type];
   const key = chestArtworkKey(type);
   const shadow = scene.add.ellipse(0, 19, size + 8, 33, 0x030506, 0.62);
   const glow = scene.add.image(0, 18, CHEST_LIGHT).setTint(accent).setAlpha(0.64)
@@ -64,6 +64,11 @@ export function createChestArtwork(scene: Phaser.Scene, type: ChestType, x: numb
   const lid = scene.add.container(0, 0, [lidImage]);
   const seamGlow = scene.add.image(0, 4, CHEST_LIGHT).setTint(accent).setAlpha(0.42)
     .setDisplaySize(size * 0.58, size * 0.24);
-  const container = scene.add.container(x, y, [shadow, glow, cavity, base, lid, seamGlow]).setDepth(y);
-  return { container, lid, glow, seamGlow };
+  const marker = scene.add.graphics({ y: -(lidHeight * size / width) - 15 });
+  const diamond = [{ x: 0, y: -8 }, { x: 8, y: 0 }, { x: 0, y: 8 }, { x: -8, y: 0 }];
+  marker.fillStyle(0x161116, 0.95).fillPoints(diamond, true);
+  marker.lineStyle(2, accent, 1).strokePoints(diamond, true);
+  marker.fillStyle(0xffe8bb, 0.94).fillCircle(0, 0, 2);
+  const container = scene.add.container(x, y, [shadow, glow, cavity, base, lid, seamGlow, marker]).setDepth(y);
+  return { container, lid, glow, seamGlow, marker };
 }

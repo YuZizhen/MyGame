@@ -2,6 +2,56 @@ import Phaser from "phaser";
 import type { DungeonData } from "./types";
 import { SCENERY_TEXTURES } from "./VaultArtwork";
 
+export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, tileSize: number): void {
+  const { tiles, width, height, rooms } = dungeon;
+  const corridor = Uint8Array.from(tiles, (tile) => Number(tile === 1));
+  for (const room of rooms) {
+    for (let y = room.y; y < room.y + room.height; y += 1) {
+      corridor.fill(0, y * width + room.x, y * width + room.x + room.width);
+    }
+  }
+
+  const floor = scene.add.graphics().setDepth(-980).setName("vault-corridor-floor");
+  floor.fillStyle(0x80c1ba, 0.16);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!corridor[y * width + x]) continue;
+      const start = x;
+      while (x + 1 < width && corridor[y * width + x + 1]) x += 1;
+      floor.fillRect(start * tileSize, y * tileSize, (x - start + 1) * tileSize, tileSize);
+    }
+  }
+
+  const lights = scene.add.graphics().setDepth(-949).setName("vault-passage-lights");
+  // A passage needs walkable tiles on both sides of the room boundary.
+  const markOpenings = (start: number, end: number, edge: number, horizontal: boolean) => {
+    const floorAt = (along: number, across: number) => horizontal
+      ? tiles[across * width + along] === 1
+      : tiles[along * width + across] === 1;
+    const openAt = (along: number) => floorAt(along, edge - 1) && floorAt(along, edge);
+    for (let along = start; along < end; along += 1) {
+      if (!openAt(along)) continue;
+      const first = along;
+      while (along + 1 < end && openAt(along + 1)) along += 1;
+      if (along - first < 1) continue;
+      for (const side of [first * tileSize + 13, (along + 1) * tileSize - 13]) {
+        const x = horizontal ? side : edge * tileSize;
+        const y = horizontal ? edge * tileSize : side;
+        lights.fillStyle(0x65cabd, 0.15).fillEllipse(x, y, horizontal ? 38 : 70, horizontal ? 70 : 38);
+        lights.fillStyle(0x121e20, 0.96).fillRoundedRect(x - 7, y - 7, 14, 14, 4);
+        lights.fillStyle(0x5dbbab, 0.94).fillCircle(x, y, 5);
+        lights.fillStyle(0xd7fff3, 1).fillCircle(x, y, 2.5);
+      }
+    }
+  };
+  for (const room of rooms) {
+    markOpenings(room.x, room.x + room.width, room.y, true);
+    markOpenings(room.x, room.x + room.width, room.y + room.height, true);
+    markOpenings(room.y, room.y + room.height, room.x, false);
+    markOpenings(room.y, room.y + room.height, room.x + room.width, false);
+  }
+}
+
 export function dressVaultWalls(scene: Phaser.Scene, dungeon: DungeonData, tileSize: number): void {
   if (!scene.textures.exists(SCENERY_TEXTURES.pier) || !scene.textures.exists(SCENERY_TEXTURES.lantern)) return;
   const { tiles, width } = dungeon;
