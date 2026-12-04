@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import actorsUrl from "../assets/vault-art/actors-v2.png";
+import cavePropsUrl from "../assets/vault-art/cave-props.webp";
 import chestsUrl from "../assets/vault-art/chests.webp";
 import entranceUrl from "../assets/vault-art/entrance.jpg";
 import gatekeeperUrl from "../assets/vault-art/gatekeeper-v2.png";
@@ -22,6 +23,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image(VAULT_ART.gatekeeper, gatekeeperUrl);
     this.load.image(VAULT_ART.materials, materialsUrl);
     this.load.image(VAULT_ART.scenery, sceneryUrl);
+    this.load.image(VAULT_ART.caveProps, cavePropsUrl);
     this.load.image(VAULT_ART.entrance, entranceUrl);
     this.load.image(INVENTORY_ATLASES.gear, inventoryGearUrl);
     this.load.image(INVENTORY_ATLASES.supplies, inventorySuppliesUrl);

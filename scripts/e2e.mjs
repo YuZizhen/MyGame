@@ -186,9 +186,11 @@ try {
       && layer?.tileset[0]?.name === "vault-art-tiles" && scene.player.width === 82
       && scene.player.height === 72 && scene.player.body.radius === 18
       && heroVisual?.width === 164 && heroVisual.displayWidth === scene.player.displayWidth
-      && scene.children.list.some((object) => object.texture?.key === "vault-lantern-plinth")
       && scene.children.getByName("vault-corridor-floor")?.commandBuffer.length > 0
-      && scene.children.getByName("vault-passage-lantern")?.texture.key === "vault-lantern-plinth"
+      && scene.children.getByName("vault-passage-torch")?.texture.key === "vault-torch-base"
+      && scene.children.getByName("vault-torch-fire")?.texture.key === "vault-torch-flame"
+      && scene.children.getByName("vault-cavern-column")?.displayHeight > 320
+      && scene.children.getByName("vault-fallen-rocks")?.texture.key === "vault-fallen-boulders"
       && [2, 3, 4].every((tile) => scene.children.getByName(`vault-terrain:${tile}`))
       && scene.children.getByName("vault-arena-seal");
   }), "Generated gameplay artwork failed to load or altered the hunter's collision frame");

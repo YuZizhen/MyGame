@@ -1,12 +1,16 @@
 import type Phaser from "phaser";
 import { TERRAIN_TILES, type TerrainFeature } from "./types";
-import { VAULT_ART } from "./VaultArtwork";
+import { SCENERY_TEXTURES, VAULT_ART } from "./VaultArtwork";
 
 type Point = { x: number; y: number };
 type TerrainEdge = { from: Point; to: Point };
 const pointKey = ({ x, y }: Point): string => `${x},${y}`;
 const EDGE_PADDING = 6;
-const ROCK_HEIGHT = 30;
+export interface CaveColumn {
+  crown: Phaser.GameObjects.Image;
+  halfWidth: number;
+  height: number;
+}
 
 // Trace the outside of a connected footprint. Shared tile edges never show in the artwork.
 function terrainOutline(cells: Point[], tileSize: number, offsetY: number): Path2D {
@@ -81,70 +85,66 @@ function paintTerrain(
 ): void {
   const { width, height } = context.canvas;
   context.lineJoin = "round";
-  context.lineWidth = 6;
-  context.strokeStyle = "#15171a";
-  context.stroke(outline);
   if (tile === TERRAIN_TILES.rock) {
-    const face = new Path2D();
-    for (let lift = 0; lift <= ROCK_HEIGHT; lift += 5) {
-      face.addPath(outline, new DOMMatrix().translate(0, -lift));
-    }
-    paintStone(context, face, material, { x: 0, y: 1 }, "#38444a");
-    context.fillStyle = "rgba(6, 10, 12, 0.44)";
-    context.fill(face);
-
-    const summit = new Path2D();
-    summit.addPath(outline, new DOMMatrix().translate(width * 0.035, -ROCK_HEIGHT).scale(0.93, 1));
-    paintStone(context, summit, material, { x: 0, y: 0 }, "#4f6066");
-    const shade = context.createLinearGradient(0, 0, width, height);
-    shade.addColorStop(0, "rgba(140, 170, 175, 0.24)");
-    shade.addColorStop(1, "rgba(0, 7, 9, 0.37)");
-    context.fillStyle = shade;
-    context.fill(summit);
-    const light = context.createLinearGradient(0, 0, width, height);
-    light.addColorStop(0, "rgba(190, 216, 217, 0.34)");
-    light.addColorStop(1, "rgba(25, 37, 39, 0.55)");
-    context.strokeStyle = light;
-    context.lineWidth = 3;
-    context.stroke(summit);
+    const shadow = context.createRadialGradient(width * 0.5, height * 0.74, 3, width * 0.5, height * 0.65, width * 0.59);
+    shadow.addColorStop(0, "rgba(3, 7, 10, 0.78)");
+    shadow.addColorStop(0.75, "rgba(3, 7, 10, 0.52)");
+    shadow.addColorStop(1, "rgba(3, 7, 10, 0.19)");
+    context.fillStyle = shadow;
+    context.fill(outline);
     return;
   }
 
-  const molten = tile === TERRAIN_TILES.lava;
-  paintStone(context, outline, material, molten ? { x: 1, y: 0 } : { x: 0, y: 1 }, molten ? "#a43b14" : "#1c2024");
-  const depth = context.createLinearGradient(0, EDGE_PADDING, 0, height - EDGE_PADDING);
-  depth.addColorStop(0, molten ? "rgba(255, 94, 22, 0.36)" : "rgba(0, 3, 8, 0.1)");
-  depth.addColorStop(0.75, molten ? "rgba(141, 25, 6, 0.19)" : "rgba(1, 3, 6, 0.98)");
-  depth.addColorStop(1, molten ? "rgba(255, 124, 45, 0.27)" : "rgba(5, 9, 14, 0.91)");
-  context.fillStyle = depth;
-  context.fill(outline);
-
-  const rim = context.createLinearGradient(0, 0, 0, height);
-  rim.addColorStop(0, molten ? "#45302a" : "#171a20");
-  rim.addColorStop(1, molten ? "#945437" : "#68787f");
+  context.lineWidth = 6;
+  context.strokeStyle = "#141719";
+  context.stroke(outline);
+  const cliffHeight = tile === TERRAIN_TILES.pit ? 54 : 25;
+  const bottom = new Path2D();
+  bottom.addPath(outline, new DOMMatrix().translate(0, cliffHeight));
+  paintStone(context, outline, material, { x: 0, y: 1 }, "#2d3238");
   context.save();
   context.clip(outline);
-  context.globalAlpha = molten ? 0.4 : 0.34;
-  context.lineWidth = 14;
+  context.fillStyle = "rgba(3, 5, 8, 0.62)";
+  context.fillRect(0, 0, width, height);
+  paintStone(context, bottom, material, { x: 1, y: 0 }, "#df5215");
+  context.save();
+  context.clip(bottom);
+  const heat = context.createRadialGradient(width * 0.55, height * 0.71, 6, width * 0.55, height * 0.71, width * 0.74);
+  heat.addColorStop(0, "rgba(255, 101, 22, 0.54)");
+  heat.addColorStop(0.65, "rgba(187, 43, 10, 0.2)");
+  heat.addColorStop(1, "rgba(5, 2, 2, 0.7)");
+  context.fillStyle = heat;
+  context.fillRect(0, 0, width, height);
+  context.restore();
+  context.strokeStyle = "rgba(255, 93, 23, 0.34)";
+  context.lineWidth = 7;
+  context.stroke(bottom);
+
+  const rim = context.createLinearGradient(0, 0, 0, height);
+  rim.addColorStop(0, "#25252a");
+  rim.addColorStop(0.7, "#312724");
+  rim.addColorStop(1, "#101114");
   context.strokeStyle = rim;
+  context.lineWidth = 10;
   context.stroke(outline);
   context.restore();
-  context.strokeStyle = rim;
-  context.lineWidth = 2;
+  context.strokeStyle = "rgba(123, 116, 107, 0.46)";
+  context.lineWidth = 3;
   context.stroke(outline);
 }
 
-export function drawVaultTerrain(scene: Phaser.Scene, features: TerrainFeature[], tileSize: number): void {
+export function drawVaultTerrain(scene: Phaser.Scene, features: TerrainFeature[], tileSize: number): CaveColumn[] {
   const source = scene.textures.get(VAULT_ART.materials).getSourceImage();
   const material = source instanceof HTMLImageElement ? source : undefined;
+  const columns: CaveColumn[] = [];
+  let rockIndex = 0;
   for (const { tile, cells } of features) {
     const left = Math.min(...cells.map(({ x }) => x));
     const top = Math.min(...cells.map(({ y }) => y));
     const local = cells.map(({ x, y }) => ({ x: x - left, y: y - top }));
     const width = (Math.max(...local.map(({ x }) => x)) + 1) * tileSize;
     const height = (Math.max(...local.map(({ y }) => y)) + 1) * tileSize;
-    const raised = tile === TERRAIN_TILES.rock;
-    const offsetY = EDGE_PADDING + (raised ? ROCK_HEIGHT : 0);
+    const offsetY = EDGE_PADDING;
     const key = `vault-terrain-${tile}:${local.map(pointKey).join(";")}`;
     if (!scene.textures.exists(key)) {
       const texture = scene.textures.createCanvas(key, width + 2 * EDGE_PADDING, height + offsetY + EDGE_PADDING);
@@ -153,6 +153,37 @@ export function drawVaultTerrain(scene: Phaser.Scene, features: TerrainFeature[]
       texture.refresh();
     }
     scene.add.image(left * tileSize - EDGE_PADDING, top * tileSize - offsetY, key).setOrigin(0)
-      .setDepth(raised ? top * tileSize + height - 4 : -964).setName(`vault-terrain:${tile}`);
+      .setDepth(-964).setName(`vault-terrain:${tile}`);
+    const x = left * tileSize + width / 2;
+    const y = top * tileSize + height;
+    if (tile === TERRAIN_TILES.rock) {
+      const useColumn = rockIndex++ % 2 === 0;
+      const crownKey = `${SCENERY_TEXTURES.column}-crown`;
+      const footKey = `${SCENERY_TEXTURES.column}-foot`;
+      if (useColumn && scene.textures.exists(crownKey) && scene.textures.exists(footKey)) {
+        const visualHeight = Math.max(330, height * 1.82);
+        const visualWidth = width * 1.06;
+        const crown = scene.add.image(x, y - 2, crownKey).setOrigin(0.5, 1)
+          .setDisplaySize(visualWidth, visualHeight).setDepth(y - 1).setName("vault-cavern-column");
+        scene.add.image(x, y - 2, footKey).setOrigin(0.5, 1)
+          .setDisplaySize(visualWidth, visualHeight).setDepth(y).setName("vault-column-foot");
+        columns.push({ crown, halfWidth: visualWidth / 2, height: visualHeight });
+      } else if (scene.textures.exists(SCENERY_TEXTURES.boulders)) {
+        scene.add.image(x, y - 4, SCENERY_TEXTURES.boulders).setOrigin(0.5, 1)
+          .setDisplaySize(width * 1.04, height * 1.22).setFlipX(left % 2 === 0)
+          .setDepth(y - 2).setName("vault-fallen-rocks");
+      }
+    } else {
+      const glow = scene.add.image(x, y - height * 0.32, "soft_glow").setTint(0xff713b)
+        .setDisplaySize(width * 1.48, height * 0.95).setDepth(-961).setAlpha(0.54);
+      scene.tweens.add({ targets: glow, alpha: 0.74, duration: 680 + (top % 7) * 100, yoyo: true, repeat: -1 });
+      if (scene.textures.exists(SCENERY_TEXTURES.hotRubble)) {
+        const lowerLip = cells.filter(({ y: cellY }) => cellY === top + height / tileSize - 1);
+        const lipX = (lowerLip[0].x + 0.5) * tileSize;
+        scene.add.image(lipX, y - 3, SCENERY_TEXTURES.hotRubble).setOrigin(0.5, 1)
+          .setDisplaySize(62, 43).setFlipX(left % 2 === 0).setDepth(-962);
+      }
+    }
   }
+  return columns;
 }

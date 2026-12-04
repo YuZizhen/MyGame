@@ -7,6 +7,7 @@ export const VAULT_ART = {
   gatekeeper: "vault-gatekeeper-art",
   materials: "vault-material-art",
   scenery: "vault-scenery-art",
+  caveProps: "vault-cave-props",
   entrance: "vault-entrance-art",
 } as const;
 
@@ -18,10 +19,12 @@ const ACTOR_FRAMES = [
 ] as const;
 
 export const SCENERY_TEXTURES = {
-  pier: "vault-stone-pier",
-  lantern: "vault-lantern-plinth",
-  rubble: "vault-broken-plinth",
   seal: "vault-bronze-seal",
+  column: "vault-cave-column",
+  boulders: "vault-fallen-boulders",
+  torchBase: "vault-torch-base",
+  torchFlame: "vault-torch-flame",
+  hotRubble: "vault-hot-rubble",
 } as const;
 
 function sourceImage(scene: Phaser.Scene, key: string): HTMLImageElement | undefined {
@@ -45,13 +48,52 @@ export function prepareVaultArtwork(scene: Phaser.Scene): void {
   if (boss) drawCutout(scene, "boss-artwork", 320, 320, boss, 0, 0, boss.width, boss.height, true);
 
   const scenery = sourceImage(scene, VAULT_ART.scenery);
-  if (!scenery) return;
-  Object.values(SCENERY_TEXTURES).forEach((key, index) => {
-    const size = key === SCENERY_TEXTURES.seal ? 448 : 256;
-    drawCutout(scene, key, size, size, scenery,
-      index % 2 * scenery.width / 2, Math.floor(index / 2) * scenery.height / 2,
-      scenery.width / 2, scenery.height / 2);
-  });
+  if (scenery) drawCutout(scene, SCENERY_TEXTURES.seal, 448, 448, scenery,
+    scenery.width / 2, scenery.height / 2, scenery.width / 2, scenery.height / 2);
+
+  const cave = sourceImage(scene, VAULT_ART.caveProps);
+  if (!cave) return;
+  // These rectangles separate the fire from its brazier and keep the rock bases intact.
+  const frames = [
+    { key: SCENERY_TEXTURES.column, source: [104, 0, 450, 613], size: [340, 480] },
+    { key: SCENERY_TEXTURES.boulders, source: [624, 60, 574, 553], size: [340, 330] },
+    { key: SCENERY_TEXTURES.torchBase, source: [216, 801, 204, 437], size: [114, 254] },
+    { key: SCENERY_TEXTURES.torchFlame, source: [251, 617, 139, 189], size: [91, 125] },
+    { key: SCENERY_TEXTURES.hotRubble, source: [610, 744, 585, 419], size: [340, 237] },
+  ] as const;
+  for (const { key, source: [x, y, width, height], size: [outWidth, outHeight] } of frames) {
+    drawCutout(scene, key, outWidth, outHeight, cave, x, y, width, height);
+  }
+  if (!scene.textures.exists(SCENERY_TEXTURES.column)) return;
+  const column = scene.textures.get(SCENERY_TEXTURES.column).getSourceImage();
+  if (!(column instanceof HTMLCanvasElement)) return;
+  const crownKey = `${SCENERY_TEXTURES.column}-crown`;
+  if (scene.textures.exists(crownKey)) return;
+  const crown = scene.textures.createCanvas(crownKey, 340, 480);
+  if (!crown) return;
+  crown.context.drawImage(column, 0, 0);
+  const darkness = crown.context.createLinearGradient(0, 0, 0, 480);
+  darkness.addColorStop(0, "rgba(0,0,0,0)");
+  darkness.addColorStop(0.23, "rgba(0,0,0,1)");
+  darkness.addColorStop(0.64, "rgba(0,0,0,1)");
+  darkness.addColorStop(0.86, "rgba(0,0,0,0)");
+  crown.context.globalCompositeOperation = "destination-in";
+  crown.context.fillStyle = darkness;
+  crown.context.fillRect(0, 0, 340, 480);
+  crown.context.globalCompositeOperation = "source-over";
+  crown.refresh();
+
+  const foot = scene.textures.createCanvas(`${SCENERY_TEXTURES.column}-foot`, 340, 480);
+  if (!foot) return;
+  foot.context.drawImage(column, 0, 0);
+  const blend = foot.context.createLinearGradient(0, 0, 0, 480);
+  blend.addColorStop(0.65, "rgba(0,0,0,0)");
+  blend.addColorStop(0.85, "rgba(0,0,0,1)");
+  foot.context.globalCompositeOperation = "destination-in";
+  foot.context.fillStyle = blend;
+  foot.context.fillRect(0, 0, 340, 480);
+  foot.context.globalCompositeOperation = "source-over";
+  foot.refresh();
 }
 
 function drawCutout(

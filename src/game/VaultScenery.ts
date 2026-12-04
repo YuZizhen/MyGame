@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import type { DungeonData } from "./types";
 import { SCENERY_TEXTURES } from "./VaultArtwork";
+import type { CaveColumn } from "./VaultTerrainArtwork";
 
 export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, tileSize: number): { x: number; y: number }[] {
   const { tiles, width, height, rooms } = dungeon;
@@ -22,8 +23,8 @@ export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, til
     }
   }
 
-  const lanterns: { x: number; y: number }[] = [];
-  if (!scene.textures.exists(SCENERY_TEXTURES.lantern)) return lanterns;
+  const torches: { x: number; y: number }[] = [];
+  if (!scene.textures.exists(SCENERY_TEXTURES.torchBase)) return torches;
   // A passage needs walkable tiles on both sides of the room boundary.
   const markOpenings = (start: number, end: number, edge: number, horizontal: boolean) => {
     const floorAt = (along: number, across: number) => horizontal
@@ -38,14 +39,9 @@ export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, til
       for (const side of [first * tileSize - 11, (along + 1) * tileSize + 11]) {
         const x = horizontal ? side : edge * tileSize;
         const y = horizontal ? edge * tileSize : side;
-        if (lanterns.some((post) => Math.hypot(x - post.x, y - post.y) < tileSize * 0.75)) continue;
-        lanterns.push({ x, y });
-        scene.add.image(x, y, SCENERY_TEXTURES.lantern)
-          .setOrigin(0.5, 0.88).setDisplaySize(72, 72).setDepth(y).setName("vault-passage-lantern");
-        scene.add.image(x, y - 32, "soft_glow")
-          .setScale(0.82).setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.52);
-        scene.add.image(x, y + 9, "soft_glow")
-          .setScale(1.35, 0.77).setDepth(-958).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.35);
+        if (torches.some((post) => Math.hypot(x - post.x, y - post.y) < tileSize * 0.75)) continue;
+        torches.push({ x, y });
+        addTorch(scene, x, y, 79, "vault-passage-torch");
       }
     }
   };
@@ -55,13 +51,13 @@ export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, til
     markOpenings(room.y, room.y + room.height, room.x, false);
     markOpenings(room.y, room.y + room.height, room.x + room.width, false);
   }
-  return lanterns;
+  return torches;
 }
 
 export function dressVaultWalls(
-  scene: Phaser.Scene, dungeon: DungeonData, tileSize: number, passageLanterns: { x: number; y: number }[],
+  scene: Phaser.Scene, dungeon: DungeonData, tileSize: number, passageTorches: { x: number; y: number }[], columns: CaveColumn[],
 ): void {
-  if (!scene.textures.exists(SCENERY_TEXTURES.pier) || !scene.textures.exists(SCENERY_TEXTURES.lantern)) return;
+  if (!scene.textures.exists(SCENERY_TEXTURES.torchBase)) return;
   const { tiles, width } = dungeon;
   const used = new Set<number>();
   for (const room of dungeon.rooms) {
@@ -74,46 +70,39 @@ export function dressVaultWalls(
       }
     }
     // Props are anchored above the actual walkable tile. Corridors and collision remain clear.
-    const targets = room.isBoss || room.isStart ? [0.15, 0.45, 0.85] : [0.25, 0.75];
-    targets.forEach((position, index) => {
+    const targets = room.isBoss || room.isStart ? [0.15, 0.85] : [room.id % 2 ? 0.25 : 0.75];
+    targets.forEach((position) => {
       const edge = northEdges[Math.floor(northEdges.length * position)];
       if (!edge) return;
       const id = edge.y * width + edge.x;
       if (used.has(id)) return;
       used.add(id);
-      const lantern = room.isBoss || room.isStart ? index !== 1 : index === room.id % 2;
       const x = (edge.x + 0.5) * tileSize;
       const y = edge.y * tileSize;
-      if (passageLanterns.some((post) => Math.hypot(post.x - x, post.y - y) < tileSize * 1.25)) return;
-      const size = lantern ? 92 : 118;
-      scene.add.image(x, y - 4, lantern ? SCENERY_TEXTURES.lantern : SCENERY_TEXTURES.pier)
-        .setOrigin(0.5, 0.88).setDisplaySize(size, size).setDepth(-955);
-      if (lantern) addLanternGlow(scene, x, y, id);
+      if (passageTorches.some((post) => Math.hypot(post.x - x, post.y - y) < tileSize * 1.25)) return;
+      if (columns.some(({ crown, halfWidth, height }) => Math.abs(crown.x - x) < halfWidth * 0.65
+        && y >= crown.y - height && y <= crown.y)) return;
+      addTorch(scene, x, y, 88, "vault-wall-torch");
     });
   }
 }
 
-function addLanternGlow(scene: Phaser.Scene, x: number, y: number, phase: number): void {
-  const glow = scene.add.image(x, y - 52, "soft_glow")
-    .setScale(1.35).setDepth(-950).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.45);
-  const pool = scene.add.image(x, y + 36, "soft_glow")
-    .setScale(1.55, 0.75).setDepth(-960).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.22);
+function addTorch(scene: Phaser.Scene, x: number, y: number, height: number, name: string): void {
+  const scale = height / 254;
+  const fireY = y - height + 4;
+  scene.add.image(x, y, SCENERY_TEXTURES.torchBase).setOrigin(0.5, 1).setScale(scale).setDepth(y).setName(name);
+  const glow = scene.add.image(x, fireY - 12, "soft_glow")
+    .setScale(0.98).setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.78);
+  const pool = scene.add.image(x, y + 12, "soft_glow")
+    .setScale(1.55, 0.9).setDepth(-958).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.44);
+  const flame = scene.add.image(x, fireY, SCENERY_TEXTURES.torchFlame)
+    .setOrigin(0.5, 1).setScale(scale).setDepth(y + 2).setName("vault-torch-fire");
+  const phase = Math.floor(x * 7 + y * 11) % 251;
   scene.tweens.add({
-    targets: glow,
-    alpha: 0.61,
-    delay: phase % 330,
-    duration: 700 + phase % 450,
-    yoyo: true,
-    repeat: -1,
-    ease: "Sine.easeInOut",
+    targets: [glow, pool], alpha: "-=0.12", delay: phase, duration: 170 + phase, yoyo: true, repeat: -1,
   });
   scene.tweens.add({
-    targets: pool,
-    alpha: 0.35,
-    delay: phase % 330,
-    duration: 700 + phase % 450,
-    yoyo: true,
-    repeat: -1,
-    ease: "Sine.easeInOut",
+    targets: flame, scaleY: scale * 1.12, rotation: 0.06, delay: phase, duration: 115 + phase * 0.4,
+    yoyo: true, repeat: -1, ease: "Sine.easeInOut",
   });
 }

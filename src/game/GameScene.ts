@@ -5,7 +5,7 @@ import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
 import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
 import { dressVaultWalls, markVaultPassages } from "./VaultScenery";
-import { drawVaultTerrain } from "./VaultTerrainArtwork";
+import { drawVaultTerrain, type CaveColumn } from "./VaultTerrainArtwork";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
   ASSAULT_RIG,
@@ -183,6 +183,7 @@ interface LoadoutDropPayload extends LoadoutItemPayload {
 
 export class GameScene extends Phaser.Scene {
   private dungeon!: DungeonData;
+  private caveColumns: CaveColumn[] = [];
   private worldWidth = 0;
   private worldHeight = 0;
   private wallGroup!: Phaser.Physics.Arcade.StaticGroup;
@@ -420,6 +421,11 @@ export class GameScene extends Phaser.Scene {
     this.playerLantern.setPosition(this.player.x, this.player.y + 8);
     this.corruptionAura.setPosition(this.player.x, this.player.y + 10);
     if (!this.pauseMenuOpen) {
+      for (const { crown, halfWidth, height } of this.caveColumns) {
+        const behind = this.player.y < crown.y && this.player.y > crown.y - height
+          && Math.abs(this.player.x - crown.x) < halfWidth * 0.8;
+        crown.alpha = Phaser.Math.Linear(crown.alpha, behind ? 0.18 : 1, Math.min(delta / 110, 1));
+      }
       const alpha = Phaser.Math.Linear(this.corruptionAura.alpha, this.corruptionIntensity, Math.min(delta / 130, 1));
       this.corruptionAura.setAlpha(alpha).setVisible(alpha > 0.005)
         .setScale(0.61 + alpha * 0.21 + Math.sin(time * 0.0027) * 0.017, 0.39 + alpha * 0.14);
@@ -714,7 +720,7 @@ export class GameScene extends Phaser.Scene {
       return false;
     };
     const hasMaterialArt = drawMaterialLayer(this, this.dungeon, TILE_SIZE, isLavaEdge);
-    const hasScenery = this.textures.exists(SCENERY_TEXTURES.lantern);
+    const hasScenery = this.textures.exists(SCENERY_TEXTURES.torchBase);
 
     // 不可进入的岩浆外缘：深色熔岩带先连成片，再叠少量亮纹，避免出现方格贴图感。
     for (let y = 0; y < this.dungeon.height; y += 1) {
@@ -876,9 +882,9 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    drawVaultTerrain(this, this.dungeon.terrain, TILE_SIZE);
-    const passageLanterns = markVaultPassages(this, this.dungeon, TILE_SIZE);
-    dressVaultWalls(this, this.dungeon, TILE_SIZE, passageLanterns);
+    this.caveColumns = drawVaultTerrain(this, this.dungeon.terrain, TILE_SIZE);
+    const passageTorches = markVaultPassages(this, this.dungeon, TILE_SIZE);
+    dressVaultWalls(this, this.dungeon, TILE_SIZE, passageTorches, this.caveColumns);
 
     for (const room of this.dungeon.rooms) {
       if (!room.isBoss) continue;
