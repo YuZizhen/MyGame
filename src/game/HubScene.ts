@@ -24,6 +24,7 @@ import {
 import { describeItem } from "./itemPresentation";
 import { formatCorruption } from "./Corruption";
 import { preparationCatalog, preparationQuantity, type PreparationGroup } from "./PreparationCatalog";
+import { drawPreparationHunter } from "./PreparationHunter";
 
 type HubView = "home" | "warehouse" | "market" | "preparation";
 const VIEW_LABELS = { home: "灰烬前厅", warehouse: "仓库", market: "灰市交易行", preparation: "战前配装" };
@@ -36,6 +37,8 @@ const MARKET_CATEGORIES = [
 ] as const;
 const PREPARATION_FILTERS = ["全部", "武器", "弹药", "护具", "医疗", "甲修", "其他", "已选"] as const;
 type PreparationFilter = typeof PREPARATION_FILTERS[number];
+type PreparationWeaponSlot = ReturnType<typeof weaponSlotFor>;
+const BASIC_SWORD = { definitionId: "starter_sword", name: "铁誓长剑", icon: "blade" } as const;
 
 const FONT = "Microsoft YaHei, PingFang SC, sans-serif";
 const MONO = "Consolas, Microsoft YaHei, monospace";
@@ -53,6 +56,7 @@ export class HubScene extends Phaser.Scene {
   private preparationFilter: PreparationFilter = "全部";
   private preparationPage = 0;
   private preparationSelection?: string;
+  private preparationWeaponSlot?: PreparationWeaponSlot;
   private confirmingSaleId?: string;
   private notice = "";
 
@@ -320,103 +324,164 @@ export class HubScene extends Phaser.Scene {
   }
 
   private drawPreparation(): void {
-    this.drawPanel(224, 24, 680, 672);
-    this.drawPanel(920, 24, 336, 672);
+    this.drawPanel(224, 24, 422, 672);
+    this.drawPanel(662, 24, 594, 672);
     this.addText(248, 48, "战前配装", { fontSize: "24px", fontStyle: "bold", color: "#e3e8e9" });
-    this.addText(248, 83, "选择一类物品，加入出战负载或购买补货。", { fontSize: "13px", color: "#9aa6aa" });
+    this.addText(248, 83, "铁誓猎人", { fontSize: "13px", color: "#9aa6aa" });
+    const equipped = preparedItems(this.profile);
+    this.drawPreparationCharacter(equipped);
+    this.addText(684, 50, "可选装备与补给", { fontSize: "20px", fontStyle: "bold", color: "#e3e8e9" });
     PREPARATION_FILTERS.forEach((filter, index) => {
-      this.createButton(246 + index * 80, 116, 74, 36, filter, filter === this.preparationFilter ? "primary" : "secondary", () => {
-        this.preparationFilter = filter;
-        this.preparationPage = 0;
-        this.preparationSelection = undefined;
-        this.notice = "";
-        this.render();
-      });
+      this.createButton(684 + index * 69, 90, 64, 32, filter,
+        filter === this.preparationFilter && !this.preparationWeaponSlot ? "primary" : "secondary",
+        () => this.filterPreparation(filter));
     });
     const groups = preparationCatalog(this.profile).filter((group) => {
       if (this.preparationFilter === "已选") return group.selected.length > 0;
-      if (this.preparationFilter === "武器") return group.item.tags.includes("weapon");
+      if (this.preparationFilter === "武器") return group.item.tags.includes("weapon")
+        && (!this.preparationWeaponSlot || weaponSlotFor(group.item) === this.preparationWeaponSlot);
       if (this.preparationFilter === "其他") return !group.item.tags.includes("weapon")
         && !MARKET_CATEGORIES.some((category) => category.matches(group.item));
       const category = MARKET_CATEGORIES.find(({ label }) => label === this.preparationFilter);
       return !category || category.matches(group.item);
     });
-    const pageSize = 9;
+    const pageSize = 6;
     const lastPage = Math.max(0, Math.ceil(groups.length / pageSize) - 1);
     this.preparationPage = Math.min(lastPage, this.preparationPage);
     const start = this.preparationPage * pageSize;
     const visible = groups.slice(start, start + pageSize);
     const selected = visible.find(({ item }) => item.definitionId === this.preparationSelection) ?? visible[0];
     this.preparationSelection = selected?.item.definitionId;
-    visible.forEach((group, index) => this.drawPreparationCard(group, 246 + index % 3 * 215, 173 + Math.floor(index / 3) * 153, group === selected));
-    if (visible.length === 0) this.addText(565, 355, "这个分类里没有物品", { fontSize: "15px", color: "#849196" }).setOrigin(0.5);
+    visible.forEach((group, index) => this.drawPreparationCard(group, 684 + index % 3 * 185, 144 + Math.floor(index / 3) * 133, group === selected));
+    if (visible.length === 0) this.addText(959, 265, "这个分类里没有物品", { fontSize: "15px", color: "#849196" }).setOrigin(0.5);
     if (lastPage > 0) {
-      this.createButton(246, 649, 100, 30, "上一页", "secondary", () => { this.preparationPage -= 1; this.render(); }, this.preparationPage > 0);
-      this.createButton(784, 649, 100, 30, "下一页", "secondary", () => { this.preparationPage += 1; this.render(); }, this.preparationPage < lastPage);
-      this.addText(565, 664, `${this.preparationPage + 1} / ${lastPage + 1}`, { fontFamily: MONO, fontSize: "13px", color: "#9facb0" }).setOrigin(0.5);
+      this.createButton(684, 413, 92, 28, "上一页", "secondary", () => { this.preparationPage -= 1; this.render(); }, this.preparationPage > 0);
+      this.createButton(1140, 413, 92, 28, "下一页", "secondary", () => { this.preparationPage += 1; this.render(); }, this.preparationPage < lastPage);
+      this.addText(959, 427, `${this.preparationPage + 1} / ${lastPage + 1}`, { fontFamily: MONO, fontSize: "13px", color: "#9facb0" }).setOrigin(0.5);
     }
-    this.drawPreparationSummary(selected);
+    this.drawPreparationDetail(selected, equipped);
+  }
+
+  private filterPreparation(filter: PreparationFilter, slot?: PreparationWeaponSlot): void {
+    this.preparationFilter = filter;
+    this.preparationWeaponSlot = slot;
+    this.preparationPage = 0;
+    this.preparationSelection = undefined;
+    this.notice = "";
+    this.render();
   }
 
   private drawPreparationCard(group: PreparationGroup, x: number, y: number, selected: boolean): void {
     const { item, available, product } = group;
-    const card = this.add.rectangle(x, y, 208, 142, selected ? 0x1b292f : 0x121c21)
+    const fill = selected ? 0x1b292f : 0x121c21;
+    const card = this.add.rectangle(x, y, 178, 124, fill)
       .setName(`preparation-card:${item.definitionId}`).setOrigin(0).setDepth(4)
       .setStrokeStyle(selected ? 2 : 1, selected ? 0xd4a067 : 0x38464c, 0.95).setInteractive({ useHandCursor: true });
+    card.on(Phaser.Input.Events.POINTER_OVER, () => card.setFillStyle(0x233237));
+    card.on(Phaser.Input.Events.POINTER_OUT, () => card.setFillStyle(fill));
     card.on(Phaser.Input.Events.POINTER_DOWN, () => {
       this.preparationSelection = item.definitionId;
       this.notice = "";
       this.render();
     });
     this.objects.push(card);
-    this.drawItemIcon(item, x + 104, y + 49, 0.98);
+    this.drawItemIcon(item, x + 89, y + 46, 0.8);
     this.addText(x + 12, y + 9, `库存 ${preparationQuantity(group, available)}`, {
       fontSize: "12px", fontStyle: "bold", color: available.length ? "#dce4e5" : "#849196",
     }).setName(`preparation-stock:${item.definitionId}`);
-    this.addText(x + 12, y + 87, item.name, { fontSize: "15px", fontStyle: "bold", color: "#e3e8e9" });
-    this.addText(x + 12, y + 114, group.selected.length ? `已选 ${preparationQuantity(group, group.selected)}` : `${item.width}×${item.height} 格`, {
+    this.addText(x + 12, y + 75, item.name, { fontSize: "14px", fontStyle: "bold", color: "#e3e8e9" });
+    this.addText(x + 12, y + 101, group.selected.length ? `已选 ${preparationQuantity(group, group.selected)}` : `${item.width}×${item.height} 格`, {
       fontSize: "12px", color: group.selected.length ? "#8bdbad" : "#9aa6aa",
     });
-    if (product) this.addText(x + 195, y + 114, `${product.price} 币`, { fontSize: "12px", color: "#e4b45e" }).setOrigin(1, 0);
+    if (product) this.addText(x + 166, y + 101, `${product.price} 币`, { fontSize: "12px", color: "#e4b45e" }).setOrigin(1, 0);
   }
 
-  private drawPreparationSummary(group: PreparationGroup | undefined): void {
-    const items = preparedItems(this.profile);
+  private drawPreparationCharacter(items: ItemInstance[]): void {
     const deployment = previewDeployment(items);
-    const weapons = items.filter((item) => item.tags.includes("weapon"));
-    this.addText(946, 49, "出战负载", { fontSize: "19px", fontStyle: "bold", color: "#e3e8e9" });
-    this.drawStatRow(946, 91, "近战", weapons.find((item) => weaponSlotFor(item) === "melee")?.name ?? "铁誓长剑（基础）");
-    this.drawStatRow(946, 118, "远程", weapons.find((item) => weaponSlotFor(item) === "ranged")?.name ?? "空");
-    this.drawStatRow(946, 145, "护甲", items.find((item) => item.armorStats)?.name ?? "空");
-    const space = deployment ? `胸挂 ${containerUsedCells(deployment.rig)}/${containerCapacity(deployment.rig)}  ·  背包 ${containerUsedCells(deployment.backpack)}/${containerCapacity(deployment.backpack)}` : "所选物品超出装备槽或携带空间";
-    this.addText(946, 180, space, { fontSize: "13px", color: deployment ? "#a1b4b8" : "#e08b84" });
-    this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(946, 220, 1230, 220);
+    const melee = items.find((item) => item.tags.includes("weapon") && weaponSlotFor(item) === "melee");
+    const ranged = items.find((item) => item.tags.includes("weapon") && weaponSlotFor(item) === "ranged");
+    const armor = items.find((item) => item.armorStats);
+    const medicine = items.filter((item) => item.tags.includes("medicine"));
+    const ammo = items.filter((item) => item.tags.includes("ammo"));
+    const rounds = ammo.reduce((total, item) => total + (item.quantity ?? 0), 0);
+    for (let ring = 5; ring > 0; ring -= 1) {
+      this.graphics.fillStyle(0x477575, 0.063).fillEllipse(435, 306, ring * 45, ring * 79);
+    }
+    this.graphics.fillStyle(0x070c0f, 0.93).fillEllipse(435, 526, 210, 40);
+    this.graphics.lineStyle(1, 0xa0805b, 0.38).strokeEllipse(435, 523, 213, 39);
+    this.objects.push(drawPreparationHunter(this, 435, 534, armor?.armorStats?.tier ?? 0));
+
+    this.drawPreparationSlot(244, 137, "melee", "近战", melee ?? BASIC_SWORD, (melee ?? BASIC_SWORD).name, "武器", "melee");
+    this.drawPreparationSlot(530, 137, "armor", "护甲", armor, armor?.name ?? "空槽", "护具");
+    this.drawPreparationSlot(244, 263, "ranged", "远程", ranged, ranged?.name ?? "空槽", "武器", "ranged");
+    this.drawPreparationSlot(530, 263, "medicine", "医疗", medicine[0], `${medicine.length} 件`, "医疗");
+    this.drawPreparationSlot(244, 389, "ammo", "弹药", ammo[0], `${rounds} 发`, "弹药");
+
+    this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(246, 553, 624, 553);
+    if (deployment) {
+      const containers = [["胸挂", deployment.rig], ["背包", deployment.backpack]] as const;
+      for (const [index, [label, container]] of containers.entries()) {
+        const x = 246 + index * 194;
+        const used = containerUsedCells(container);
+        const capacity = containerCapacity(container);
+        this.addText(x, 569, `${label}  ${used}/${capacity}`, { fontSize: "13px", color: "#b5c4c7" });
+        this.graphics.fillStyle(0x202d32, 1).fillRect(x, 593, 182, 4);
+        if (used) this.graphics.fillStyle(0x72ab98, 1).fillRect(x, 593, 182 * used / capacity, 4);
+      }
+    } else {
+      this.addText(246, 573, "所选物品超出装备槽或携带空间", { fontSize: "13px", color: "#e08b84" });
+    }
+    this.createButton(246, 622, 378, 46, `进入探索   Enter   ·   已选 ${items.length} 件`, "primary", () => this.startExploration(), Boolean(deployment));
+  }
+
+  private drawPreparationSlot(
+    x: number, y: number, id: string, label: string, item: Parameters<typeof inventoryIcon>[0] | undefined,
+    text: string, filter: PreparationFilter, slot?: PreparationWeaponSlot,
+  ): void {
+    const active = this.preparationFilter === filter && this.preparationWeaponSlot === slot;
+    const fill = active ? 0x26312c : 0x151e23;
+    const tile = this.add.rectangle(x, y, 96, 104, fill, 0.92).setName(`preparation-slot:${id}`)
+      .setOrigin(0).setDepth(5).setStrokeStyle(1, active ? 0xd4a067 : 0x526269, 0.89).setInteractive({ useHandCursor: true });
+    tile.on(Phaser.Input.Events.POINTER_OVER, () => tile.setFillStyle(0x2b3b3d, 1));
+    tile.on(Phaser.Input.Events.POINTER_OUT, () => tile.setFillStyle(fill, 0.92));
+    tile.on(Phaser.Input.Events.POINTER_DOWN, () => this.filterPreparation(filter, slot));
+    this.objects.push(tile);
+    if (item) {
+      const icon = addInventoryIcon(this, inventoryIcon(item), x + 48, y + 45, 60, 48, 6);
+      if (icon) this.objects.push(icon.setName(`preparation-equipped:${id}`));
+    } else {
+      this.addText(x + 48, y + 46, "+", { fontSize: "20px", color: "#7a8c91" }).setOrigin(0.5);
+    }
+    this.addText(x + 9, y + 7, label, { fontSize: "12px", color: "#c59b65", fontStyle: "bold" });
+    this.addText(x + 48, y + 74, text, { fontSize: "11px", color: item ? "#e3e8e9" : "#a5b2b6", align: "center", wordWrap: { width: 84, useAdvancedWrap: true } }).setOrigin(0.5, 0);
+  }
+
+  private drawPreparationDetail(group: PreparationGroup | undefined, items: ItemInstance[]): void {
+    this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(684, 463, 1232, 463);
 
     if (group) {
       const next = group.available[0];
       const item = next ?? group.selected[0] ?? group.item;
+      const weapons = items.filter((entry) => entry.tags.includes("weapon"));
       const occupied = item.armorStats ? items.some((entry) => entry.armorStats)
         : item.tags.includes("weapon") && weapons.some((entry) => weaponSlotFor(entry) === weaponSlotFor(item));
       const addLabel = item.quantity !== undefined ? `加入 ${item.quantity} 发` : occupied ? "更换装备" : "加入出战负载";
-      this.drawItemIcon(item, 980, 265, 0.73);
-      this.addText(1020, 241, item.name, { fontSize: "17px", fontStyle: "bold", color: "#e3e8e9" });
+      this.drawItemIcon(item, 712, 510, 0.68);
+      this.addText(750, 486, item.name, { fontSize: "17px", fontStyle: "bold", color: "#e3e8e9" });
       const condition = item.armorStats ? ` · 耐久 ${item.armorStats.currentDurability}/${item.armorStats.maxDurability}` : "";
-      this.addText(1020, 269, `${item.width}×${item.height} 格${condition}`, { fontSize: "12px", color: "#a1b4b8" });
-      this.addText(946, 309, describeItem(item).purpose, { fontSize: "12px", lineSpacing: 5, color: "#aeb8bb", wordWrap: { width: 284, useAdvancedWrap: true } });
-      this.createButton(946, 386, 138, 39, next ? addLabel : "库存不足", "primary", () => { if (next) this.handlePreparedToggle(next); }, Boolean(next));
+      this.addText(750, 515, `${item.width}×${item.height} 格${condition}`, { fontSize: "12px", color: "#a1b4b8" });
+      this.addText(684, 551, describeItem(item).purpose, { fontSize: "12px", lineSpacing: 5, color: "#aeb8bb", wordWrap: { width: 548, useAdvancedWrap: true } });
+      this.createButton(684, 609, 168, 40, next ? addLabel : "库存不足", "primary", () => { if (next) this.handlePreparedToggle(next); }, Boolean(next));
       const remove = group.selected.at(-1);
-      this.createButton(1092, 386, 138, 39, remove?.quantity !== undefined ? `移回 ${remove.quantity} 发` : "移回仓库", "secondary", () => { if (remove) this.handlePreparedToggle(remove); }, Boolean(remove));
+      this.createButton(865, 609, 146, 40, remove?.quantity !== undefined ? `移回 ${remove.quantity} 发` : "移回仓库", "secondary", () => { if (remove) this.handlePreparedToggle(remove); }, Boolean(remove));
       if (group.product) {
         const product = group.product;
         const canBuy = this.profile.credits >= product.price && this.profileStatus !== "unavailable" && this.profileStatus !== "unsupported";
         const amount = product.item.quantity !== undefined ? ` ${product.item.quantity} 发` : " 1 件";
-        this.createButton(946, 438, 284, 38, canBuy ? `购买${amount} · ${product.price} 币` : `余额不足 · 需要 ${product.price} 币`, "secondary", () => this.handlePurchase(product), canBuy);
+        this.createButton(1024, 609, 208, 40, canBuy ? `购买${amount} · ${product.price} 币` : `余额不足 · 需要 ${product.price} 币`, "secondary", () => this.handlePurchase(product), canBuy);
       }
     }
-    if (this.notice) this.addText(946, 495, this.notice, { fontSize: "12px", color: "#e4b45e", wordWrap: { width: 284 } });
-    this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(946, 555, 1230, 555);
-    this.addText(946, 576, `已选 ${items.length} 件 · 行动失败会遗失已部署物品`, { fontSize: "12px", color: "#9aa6aa" });
-    this.createButton(946, 619, 284, 46, "进入探索   Enter", "primary", () => this.startExploration(), Boolean(deployment));
+    if (this.notice) this.addText(684, 661, this.notice, { fontSize: "12px", color: "#e4b45e", wordWrap: { width: 548 } });
   }
 
   private drawMarket(): void {

@@ -7,10 +7,12 @@ import gatekeeperUrl from "../assets/vault-art/gatekeeper-v2.png";
 import inventoryGearUrl from "../assets/vault-art/inventory-gear.png";
 import inventorySuppliesUrl from "../assets/vault-art/inventory-supplies.png";
 import materialsUrl from "../assets/vault-art/materials-v2.jpg";
+import preparationHunterUrl from "../assets/vault-art/preparation-hunter.png";
 import sceneryUrl from "../assets/vault-art/scenery-v2.png";
 import { VAULT_ART } from "./VaultArtwork";
 import { INVENTORY_ATLASES, prepareInventoryArtwork } from "./InventoryArtwork";
 import { CHEST_ATLAS, prepareChestArtwork } from "./ChestArtwork";
+import { PREPARATION_HUNTER } from "./PreparationHunter";
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -25,6 +27,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image(VAULT_ART.scenery, sceneryUrl);
     this.load.image(VAULT_ART.caveProps, cavePropsUrl);
     this.load.image(VAULT_ART.entrance, entranceUrl);
+    this.load.spritesheet(PREPARATION_HUNTER, preparationHunterUrl, { frameWidth: 443, frameHeight: 887 });
     this.load.image(INVENTORY_ATLASES.gear, inventoryGearUrl);
     this.load.image(INVENTORY_ATLASES.supplies, inventorySuppliesUrl);
   }

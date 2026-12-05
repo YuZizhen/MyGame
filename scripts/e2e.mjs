@@ -182,11 +182,28 @@ try {
       id: `medical-stock:${index}`, definitionId: "field_medkit", name: "野战医疗包", width: 1, height: 2,
       value: 38, corruption: 0, tags: ["medicine"], medicalStats: { healAmount: 50, useTimeMs: 1800 },
     })));
+    profile.warehouse.push({
+      id: "preparation-plate", definitionId: "forge_armor", name: "余烬板甲", width: 2, height: 2,
+      value: 125, corruption: 0, tags: ["armor"], icon: "armor",
+      armorStats: { tier: 2, currentDurability: 70, maxDurability: 70, damageReduction: 0.42 },
+    });
     localStorage.setItem(key, JSON.stringify(profile));
   });
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
-  await clickGamePoint(603, 135);
+  await clickGamePoint(578, 188);
+  await clickGamePoint(948, 201);
+  await clickGamePoint(765, 629);
+  await page.waitForFunction(() => {
+    const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
+    return hub.children.getByName("preparation-hunter")?.frame.name === 2
+      && hub.children.getByName("preparation-equipped:armor")?.texture.key === "vault-item-armor";
+  });
+  await saveArtworkPreview("ashen-preparation-armored.png");
+  await clickGamePoint(933, 629);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene")
+    .children.getByName("preparation-hunter")?.frame.name === 0);
+  await clickGamePoint(578, 309);
   const medkit = await page.evaluate(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     const cards = hub.objects.filter((object) => object.name === "preparation-card:field_medkit");
@@ -194,21 +211,21 @@ try {
   });
   assert(medkit.cardCount === 1 && medkit.stock === "库存 100 件", "Preparation did not group one hundred medkits onto one card");
   await saveArtworkPreview("ashen-preparation.png");
-  await clickGamePoint(533, 245);
-  await clickGamePoint(1015, 405);
+  await clickGamePoint(950, 203);
+  await clickGamePoint(765, 629);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene")
     .children.getByName("preparation-stock:field_medkit")?.text === "库存 99 件");
-  await clickGamePoint(1160, 405);
+  await clickGamePoint(933, 629);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.preparedItemIds.length === 1);
-  await clickGamePoint(324, 245);
-  await clickGamePoint(1088, 455);
+  await clickGamePoint(761, 203);
+  await clickGamePoint(1126, 629);
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     return hub.profile.credits === 1_891 && hub.children.getByName("preparation-stock:field_bandage")?.text === "库存 1 件";
   });
-  await clickGamePoint(1015, 405);
+  await clickGamePoint(765, 629);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.preparedItemIds.length === 2);
-  await clickGamePoint(1160, 405);
+  await clickGamePoint(933, 629);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.preparedItemIds.length === 1);
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));
@@ -299,7 +316,7 @@ try {
       const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
       return scene.loadout.weapon?.definitionId === "starter_sword"
         && scene.loadout.rangedWeapon?.definitionId === "service_pistol"
-        && profile.warehouse.length === 101
+        && profile.warehouse.length === 102
         && profile.activeRun?.deployedItems?.length === 1;
     }),
     "Purchased and prepared weapon was not atomically deployed",
