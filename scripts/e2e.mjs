@@ -385,30 +385,65 @@ try {
     window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.rangedWeapon = sidearm;
   }, pistol);
   await heldWeaponTexture("vault-item-pistol");
-  const angleBeforeReload = await page.evaluate(() => {
+  await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
-    return scene.children.getByName("player-held-weapon").rotation - scene.player.rotation;
-  });
-  const beforeReloadX = await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("GameScene").player.x);
-  await page.keyboard.down("d");
-  await page.keyboard.press("r");
-  await page.waitForFunction((startX) => {
-    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
-    return scene.reloadAction !== undefined && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 0
-      && scene.player.x > startX + 12 && Math.abs(scene.player.body.velocity.x - 108) < 1;
-  }, beforeReloadX, { timeout: 3_000 });
-  await page.waitForFunction((angle) => {
-    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const { centerX, centerY } = scene.dungeon.startRoom;
+    scene.player.body.reset((centerX - 0.5) * 64, (centerY + 0.5) * 64);
     const held = scene.children.getByName("player-held-weapon");
-    return scene.reloadAction && held.rotation - scene.player.rotation > angle + 0.2;
-  }, angleBeforeReload, { timeout: 3_000 });
-  await page.waitForFunction(() => {
-    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
-    const reserve = scene.loadout.rig.pockets.flatMap((pocket) => pocket.placements).find((placement) => placement.item.id === "qa-ammo")?.item.quantity;
-    return !scene.reloadAction && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 12 && reserve === 48
-      && Math.abs(scene.player.body.velocity.x - 180) < 1;
+    const weaponAngle = () => held.rotation - scene.player.rotation;
+    const idleAngle = weaponAngle();
+    const trace = window.__qaReload = {
+      startX: null, distanceAtReloadSpeed: 0, angleChangeWhileEmpty: 0,
+    };
+    // Capture short-lived states on game frames, even if Playwright polls after reload ends.
+    const observeReload = () => {
+      if (!scene.reloadAction) {
+        if (trace.startX !== null) scene.events.off("postupdate", observeReload);
+        return;
+      }
+      trace.startX ??= scene.player.x;
+      if (scene.loadout.rangedWeapon.weaponStats.loadedAmmo !== 0) return;
+      if (Math.abs(scene.player.body.velocity.x - 108) < 1) {
+        trace.distanceAtReloadSpeed = Math.max(trace.distanceAtReloadSpeed, scene.player.x - trace.startX);
+      }
+      const angle = weaponAngle() - idleAngle;
+      const angleChange = Math.atan2(Math.sin(angle), Math.cos(angle));
+      trace.angleChangeWhileEmpty = Math.max(trace.angleChangeWhileEmpty, angleChange);
+    };
+    scene.events.on("postupdate", observeReload);
   });
-  await page.keyboard.up("d");
+  await page.keyboard.down("d");
+  try {
+    await page.keyboard.down("r");
+    try {
+      // A press and release between two game frames clears Phaser's JustDown flag.
+      await page.waitForFunction(() => window.__qaReload.startX !== null, undefined, { timeout: 8_000 });
+    } finally {
+      await page.keyboard.up("r");
+    }
+    await page.waitForFunction(() => {
+      const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      const reserve = scene.loadout.rig.pockets.flatMap((pocket) => pocket.placements).find((placement) => placement.item.id === "qa-ammo")?.item.quantity;
+      return !scene.reloadAction && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 12 && reserve === 48
+        && Math.abs(scene.player.body.velocity.x - 180) < 1;
+    }, undefined, { timeout: 8_000 });
+    const trace = await page.evaluate(() => window.__qaReload);
+    assert(trace.distanceAtReloadSpeed > 12, `The hunter did not move at reload speed with an empty magazine: ${JSON.stringify(trace)}`);
+    assert(trace.angleChangeWhileEmpty > 0.2, `The pistol did not animate while reloading: ${JSON.stringify(trace)}`);
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      return {
+        trace: window.__qaReload, reload: scene.reloadAction,
+        loadedAmmo: scene.loadout.rangedWeapon?.weaponStats?.loadedAmmo,
+        velocityX: scene.player.body.velocity.x, blockedRight: scene.player.body.blocked.right,
+        runState: scene.runState, hp: scene.hp, diagnostic: window.__ASHEN_LAST_ERROR__,
+      };
+    });
+    throw new Error(`Reload movement regression: ${JSON.stringify(state)}`, { cause: error });
+  } finally {
+    await page.keyboard.up("d");
+  }
   await page.evaluate(() => {
     const game = window.__ASHEN_GAME__;
     const recordShot = (event) => {
