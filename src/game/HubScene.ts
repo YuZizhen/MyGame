@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { VAULT_ART } from "./VaultArtwork";
 import { quoteWorkshopRepair } from "../domain/armor";
-import { itemCurrentValue, weaponDamagePerSecond, type ItemInstance, type ItemRarity } from "../domain/loadout";
+import { containerCapacity, containerUsedCells, itemCurrentValue, weaponDamagePerSecond, weaponSlotFor, type ItemInstance, type ItemRarity } from "../domain/loadout";
 import {
   MARKET_CATALOG,
   commitMarketPurchase,
@@ -14,6 +14,8 @@ import {
   commitWarehouseSale,
   createDefaultProfile,
   loadProfile,
+  preparedItems,
+  previewDeployment,
   warehouseSaleValue,
   type PlayerProfile,
   type MarketCatalogItem,
@@ -21,8 +23,10 @@ import {
 } from "../profile/profileStore";
 import { describeItem } from "./itemPresentation";
 import { formatCorruption } from "./Corruption";
+import { preparationCatalog, preparationQuantity, type PreparationGroup } from "./PreparationCatalog";
 
-type HubView = "home" | "warehouse" | "market";
+type HubView = "home" | "warehouse" | "market" | "preparation";
+const VIEW_LABELS = { home: "灰烬前厅", warehouse: "仓库", market: "灰市交易行", preparation: "战前配装" };
 const MARKET_CATEGORIES = [
   { label: "枪械", matches: (item: MarketCatalogItem["item"]) => item.weaponStats?.kind === "ranged" },
   { label: "弹药", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("ammo") },
@@ -30,6 +34,8 @@ const MARKET_CATEGORIES = [
   { label: "医疗", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("medicine") },
   { label: "甲修", matches: (item: MarketCatalogItem["item"]) => Boolean(item.repairStats) },
 ] as const;
+const PREPARATION_FILTERS = ["全部", "武器", "弹药", "护具", "医疗", "甲修", "其他", "已选"] as const;
+type PreparationFilter = typeof PREPARATION_FILTERS[number];
 
 const FONT = "Microsoft YaHei, PingFang SC, sans-serif";
 const MONO = "Consolas, Microsoft YaHei, monospace";
@@ -44,6 +50,9 @@ export class HubScene extends Phaser.Scene {
   private selectedSku: MarketCatalogItem["sku"] = MARKET_CATALOG[0].sku;
   private marketCategory = 0;
   private warehousePage = 0;
+  private preparationFilter: PreparationFilter = "全部";
+  private preparationPage = 0;
+  private preparationSelection?: string;
   private confirmingSaleId?: string;
   private notice = "";
 
@@ -52,6 +61,7 @@ export class HubScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.view = "home";
     this.registry.set("appMode", "hub");
     this.registry.set("lootPanelOpen", false);
     this.registry.set("itemDetailOpen", false);
@@ -72,7 +82,7 @@ export class HubScene extends Phaser.Scene {
       this.clearObjects();
     });
     this.render();
-    this.game.events.emit("hud:banner", "灰烬前厅。按 Enter 进入探索，数字 1 到 3 切换区域。 ");
+    this.game.events.emit("hud:banner", "灰烬前厅。按 Enter 打开战前配装，数字 1 到 4 切换区域。");
   }
 
   private reloadProfile(): void {
@@ -94,8 +104,10 @@ export class HubScene extends Phaser.Scene {
     if (event.code === "Digit1" || event.code === "Numpad1") this.openView("home");
     else if (event.code === "Digit2" || event.code === "Numpad2") this.openView("warehouse");
     else if (event.code === "Digit3" || event.code === "Numpad3") this.openView("market");
+    else if (event.code === "Digit4" || event.code === "Numpad4") this.openView("preparation");
     else if (event.code === "Escape" && this.view !== "home") this.openView("home");
-    else if (event.code === "Enter" && this.view === "home") this.startExploration();
+    else if (event.code === "Enter" && this.view === "home") this.openView("preparation");
+    else if (event.code === "Enter" && this.view === "preparation") this.startExploration();
   }
 
   private openView(view: HubView): void {
@@ -105,7 +117,7 @@ export class HubScene extends Phaser.Scene {
     this.reloadProfile();
     if (!this.selectedItemId) this.selectedItemId = this.profile.warehouse[0]?.id;
     this.render();
-    this.game.events.emit("hud:banner", view === "home" ? "灰烬前厅" : view === "warehouse" ? "仓库" : "灰市交易行");
+    this.game.events.emit("hud:banner", VIEW_LABELS[view]);
   }
 
   private startExploration(): void {
@@ -132,6 +144,7 @@ export class HubScene extends Phaser.Scene {
     this.drawNavigation();
     if (this.view === "home") this.drawHome();
     else if (this.view === "warehouse") this.drawWarehouse();
+    else if (this.view === "preparation") this.drawPreparation();
     else this.drawMarket();
   }
 
@@ -160,6 +173,7 @@ export class HubScene extends Phaser.Scene {
       { view: "home", label: "灰烬前厅", key: "1" },
       { view: "warehouse", label: "仓库", key: "2" },
       { view: "market", label: "交易行", key: "3" },
+      { view: "preparation", label: "战前配装", key: "4" },
     ];
     entries.forEach((entry, index) => this.createNavButton(40, 152 + index * 54, 152, 42, entry, this.view === entry.view));
 
@@ -191,11 +205,11 @@ export class HubScene extends Phaser.Scene {
     this.graphics.lineStyle(1, 0x374249, 0.85).strokeRoundedRect(244, 530, 640, 142, 6);
     this.addText(268, 552, "灰烬地穴", { fontSize: "20px", fontStyle: "bold", color: "#e2d4b5" });
     this.addText(268, 584, "目标：击败遗迹守门人，搜寻物资并安全撤离", { fontSize: "13px", color: "#96a3a7" });
-    const prepared = this.profile.warehouse.filter((item) => this.profile.preparedItemIds.includes(item.id));
+    const prepared = preparedItems(this.profile);
     this.addText(268, 611, prepared.length > 0
       ? `已整备 ${prepared.length} 件 · 行动失败会全部遗失`
       : "基础配置 · 备用短刃 · 突击胸挂 · 远征背包", { fontSize: "12px", color: prepared.length > 0 ? "#d6a35c" : "#6f7c81" });
-    this.createButton(620, 602, 238, 48, "进入探索   Enter", "primary", () => this.startExploration());
+    this.createButton(620, 602, 238, 48, "战前配装   Enter", "primary", () => this.openView("preparation"));
     if (this.notice) this.addText(268, 648, this.notice, { fontSize: "11px", color: "#d6a35c", wordWrap: { width: 330 } });
 
     const warehouseValue = this.profile.warehouse.reduce((total, item) => total + itemCurrentValue(item), 0);
@@ -303,6 +317,106 @@ export class HubScene extends Phaser.Scene {
       this.addText(565, 660, `${this.warehousePage + 1} / ${lastPage + 1}`, { fontFamily: MONO, fontSize: "13px", color: "#9facb0" }).setOrigin(0.5);
     }
     this.drawItemDetail(this.profile.warehouse.find((item) => item.id === this.selectedItemId));
+  }
+
+  private drawPreparation(): void {
+    this.drawPanel(224, 24, 680, 672);
+    this.drawPanel(920, 24, 336, 672);
+    this.addText(248, 48, "战前配装", { fontSize: "24px", fontStyle: "bold", color: "#e3e8e9" });
+    this.addText(248, 83, "选择一类物品，加入出战负载或购买补货。", { fontSize: "13px", color: "#9aa6aa" });
+    PREPARATION_FILTERS.forEach((filter, index) => {
+      this.createButton(246 + index * 80, 116, 74, 36, filter, filter === this.preparationFilter ? "primary" : "secondary", () => {
+        this.preparationFilter = filter;
+        this.preparationPage = 0;
+        this.preparationSelection = undefined;
+        this.notice = "";
+        this.render();
+      });
+    });
+    const groups = preparationCatalog(this.profile).filter((group) => {
+      if (this.preparationFilter === "已选") return group.selected.length > 0;
+      if (this.preparationFilter === "武器") return group.item.tags.includes("weapon");
+      if (this.preparationFilter === "其他") return !group.item.tags.includes("weapon")
+        && !MARKET_CATEGORIES.some((category) => category.matches(group.item));
+      const category = MARKET_CATEGORIES.find(({ label }) => label === this.preparationFilter);
+      return !category || category.matches(group.item);
+    });
+    const pageSize = 9;
+    const lastPage = Math.max(0, Math.ceil(groups.length / pageSize) - 1);
+    this.preparationPage = Math.min(lastPage, this.preparationPage);
+    const start = this.preparationPage * pageSize;
+    const visible = groups.slice(start, start + pageSize);
+    const selected = visible.find(({ item }) => item.definitionId === this.preparationSelection) ?? visible[0];
+    this.preparationSelection = selected?.item.definitionId;
+    visible.forEach((group, index) => this.drawPreparationCard(group, 246 + index % 3 * 215, 173 + Math.floor(index / 3) * 153, group === selected));
+    if (visible.length === 0) this.addText(565, 355, "这个分类里没有物品", { fontSize: "15px", color: "#849196" }).setOrigin(0.5);
+    if (lastPage > 0) {
+      this.createButton(246, 649, 100, 30, "上一页", "secondary", () => { this.preparationPage -= 1; this.render(); }, this.preparationPage > 0);
+      this.createButton(784, 649, 100, 30, "下一页", "secondary", () => { this.preparationPage += 1; this.render(); }, this.preparationPage < lastPage);
+      this.addText(565, 664, `${this.preparationPage + 1} / ${lastPage + 1}`, { fontFamily: MONO, fontSize: "13px", color: "#9facb0" }).setOrigin(0.5);
+    }
+    this.drawPreparationSummary(selected);
+  }
+
+  private drawPreparationCard(group: PreparationGroup, x: number, y: number, selected: boolean): void {
+    const { item, available, product } = group;
+    const card = this.add.rectangle(x, y, 208, 142, selected ? 0x1b292f : 0x121c21)
+      .setName(`preparation-card:${item.definitionId}`).setOrigin(0).setDepth(4)
+      .setStrokeStyle(selected ? 2 : 1, selected ? 0xd4a067 : 0x38464c, 0.95).setInteractive({ useHandCursor: true });
+    card.on(Phaser.Input.Events.POINTER_DOWN, () => {
+      this.preparationSelection = item.definitionId;
+      this.notice = "";
+      this.render();
+    });
+    this.objects.push(card);
+    this.drawItemIcon(item, x + 104, y + 49, 0.98);
+    this.addText(x + 12, y + 9, `库存 ${preparationQuantity(group, available)}`, {
+      fontSize: "12px", fontStyle: "bold", color: available.length ? "#dce4e5" : "#849196",
+    }).setName(`preparation-stock:${item.definitionId}`);
+    this.addText(x + 12, y + 87, item.name, { fontSize: "15px", fontStyle: "bold", color: "#e3e8e9" });
+    this.addText(x + 12, y + 114, group.selected.length ? `已选 ${preparationQuantity(group, group.selected)}` : `${item.width}×${item.height} 格`, {
+      fontSize: "12px", color: group.selected.length ? "#8bdbad" : "#9aa6aa",
+    });
+    if (product) this.addText(x + 195, y + 114, `${product.price} 币`, { fontSize: "12px", color: "#e4b45e" }).setOrigin(1, 0);
+  }
+
+  private drawPreparationSummary(group: PreparationGroup | undefined): void {
+    const items = preparedItems(this.profile);
+    const deployment = previewDeployment(items);
+    const weapons = items.filter((item) => item.tags.includes("weapon"));
+    this.addText(946, 49, "出战负载", { fontSize: "19px", fontStyle: "bold", color: "#e3e8e9" });
+    this.drawStatRow(946, 91, "近战", weapons.find((item) => weaponSlotFor(item) === "melee")?.name ?? "铁誓长剑（基础）");
+    this.drawStatRow(946, 118, "远程", weapons.find((item) => weaponSlotFor(item) === "ranged")?.name ?? "空");
+    this.drawStatRow(946, 145, "护甲", items.find((item) => item.armorStats)?.name ?? "空");
+    const space = deployment ? `胸挂 ${containerUsedCells(deployment.rig)}/${containerCapacity(deployment.rig)}  ·  背包 ${containerUsedCells(deployment.backpack)}/${containerCapacity(deployment.backpack)}` : "所选物品超出装备槽或携带空间";
+    this.addText(946, 180, space, { fontSize: "13px", color: deployment ? "#a1b4b8" : "#e08b84" });
+    this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(946, 220, 1230, 220);
+
+    if (group) {
+      const next = group.available[0];
+      const item = next ?? group.selected[0] ?? group.item;
+      const occupied = item.armorStats ? items.some((entry) => entry.armorStats)
+        : item.tags.includes("weapon") && weapons.some((entry) => weaponSlotFor(entry) === weaponSlotFor(item));
+      const addLabel = item.quantity !== undefined ? `加入 ${item.quantity} 发` : occupied ? "更换装备" : "加入出战负载";
+      this.drawItemIcon(item, 980, 265, 0.73);
+      this.addText(1020, 241, item.name, { fontSize: "17px", fontStyle: "bold", color: "#e3e8e9" });
+      const condition = item.armorStats ? ` · 耐久 ${item.armorStats.currentDurability}/${item.armorStats.maxDurability}` : "";
+      this.addText(1020, 269, `${item.width}×${item.height} 格${condition}`, { fontSize: "12px", color: "#a1b4b8" });
+      this.addText(946, 309, describeItem(item).purpose, { fontSize: "12px", lineSpacing: 5, color: "#aeb8bb", wordWrap: { width: 284, useAdvancedWrap: true } });
+      this.createButton(946, 386, 138, 39, next ? addLabel : "库存不足", "primary", () => { if (next) this.handlePreparedToggle(next); }, Boolean(next));
+      const remove = group.selected.at(-1);
+      this.createButton(1092, 386, 138, 39, remove?.quantity !== undefined ? `移回 ${remove.quantity} 发` : "移回仓库", "secondary", () => { if (remove) this.handlePreparedToggle(remove); }, Boolean(remove));
+      if (group.product) {
+        const product = group.product;
+        const canBuy = this.profile.credits >= product.price && this.profileStatus !== "unavailable" && this.profileStatus !== "unsupported";
+        const amount = product.item.quantity !== undefined ? ` ${product.item.quantity} 发` : " 1 件";
+        this.createButton(946, 438, 284, 38, canBuy ? `购买${amount} · ${product.price} 币` : `余额不足 · 需要 ${product.price} 币`, "secondary", () => this.handlePurchase(product), canBuy);
+      }
+    }
+    if (this.notice) this.addText(946, 495, this.notice, { fontSize: "12px", color: "#e4b45e", wordWrap: { width: 284 } });
+    this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(946, 555, 1230, 555);
+    this.addText(946, 576, `已选 ${items.length} 件 · 行动失败会遗失已部署物品`, { fontSize: "12px", color: "#9aa6aa" });
+    this.createButton(946, 619, 284, 46, "进入探索   Enter", "primary", () => this.startExploration(), Boolean(deployment));
   }
 
   private drawMarket(): void {
@@ -461,9 +575,12 @@ export class HubScene extends Phaser.Scene {
   }
 
   private handlePreparedToggle(item: ItemInstance): void {
-    const result = commitPreparedToggle(window.localStorage, item.id);
+    const inPreparation = this.view === "preparation";
+    const result = commitPreparedToggle(window.localStorage, item.id, inPreparation ? { fitForDeployment: true } : undefined);
     if (!result.ok) {
-      this.notice = result.error === "invalid_selection" ? "近战、远程和护甲各只能整备一件。" : "整备失败，仓库或存档状态已经改变。";
+      this.notice = result.error === "invalid_selection"
+        ? inPreparation ? "出战负载放不下，请先移回一些物品。" : "近战、远程和护甲各只能整备一件。"
+        : "整备失败，仓库或存档状态已经改变。";
       this.reloadProfile();
       this.render();
       return;

@@ -520,31 +520,52 @@ function loadWritableProfile(storage: StorageAdapter): ProfileLoadResult | Profi
   return loaded;
 }
 
-export function commitPreparedToggle(storage: StorageAdapter, itemId: string): ProfileTransactionResult {
+export function preparedItems(profile: PlayerProfile): ItemInstance[] {
+  const ids = new Set(profile.preparedItemIds);
+  return profile.warehouse.filter((item) => ids.has(item.id));
+}
+
+export function previewDeployment(items: readonly ItemInstance[]) {
+  const weapons = items.filter((item) => item.tags.includes("weapon"));
+  if (weapons.filter((item) => weaponSlotFor(item) === "melee").length > 1
+    || weapons.filter((item) => weaponSlotFor(item) === "ranged").length > 1
+    || items.filter((item) => item.armorStats).length > 1) return undefined;
+  let rig = createEmptyContainer(ASSAULT_RIG, "deployment-check-rig");
+  let backpack = createEmptyContainer(EXPEDITION_BACKPACK, "deployment-check-backpack");
+  for (const item of items) {
+    if (item.tags.includes("weapon") || item.armorStats) continue;
+    const rigPlacement = autoPlaceItem(rig, item);
+    if (rigPlacement.ok) {
+      rig = rigPlacement.value;
+      continue;
+    }
+    const backpackPlacement = autoPlaceItem(backpack, item);
+    if (!backpackPlacement.ok) return undefined;
+    backpack = backpackPlacement.value;
+  }
+  return { rig, backpack };
+}
+
+export function commitPreparedToggle(storage: StorageAdapter, itemId: string, options?: { fitForDeployment: true }): ProfileTransactionResult {
   const loaded = loadWritableProfile(storage);
   if ("ok" in loaded) return loaded;
   const item = loaded.profile.warehouse.find((candidate) => candidate.id === itemId);
   if (!item) return { ok: false, error: "item_not_found" };
+  const current = preparedItems(loaded.profile);
   const selected = loaded.profile.preparedItemIds.includes(itemId);
-  if (!selected && item.armorStats && loaded.profile.warehouse.some((candidate) =>
-    candidate.armorStats && loaded.profile.preparedItemIds.includes(candidate.id))) {
-    return { ok: false, error: "invalid_selection" };
-  }
-  if (!selected && item.tags.includes("weapon")) {
-    const hasPreparedWeapon = loaded.profile.warehouse.some((candidate) =>
-      candidate.tags.includes("weapon")
-      && weaponSlotFor(candidate) === weaponSlotFor(item)
-      && loaded.profile.preparedItemIds.includes(candidate.id),
-    );
-    if (hasPreparedWeapon) return { ok: false, error: "invalid_selection" };
-  }
+  const conflicts = selected ? [] : current.filter((candidate) =>
+    (item.armorStats && candidate.armorStats) || (item.tags.includes("weapon")
+      && candidate.tags.includes("weapon") && weaponSlotFor(candidate) === weaponSlotFor(item)));
+  if (!options && conflicts.length > 0) return { ok: false, error: "invalid_selection" };
+  const removed = new Set(selected ? [itemId] : conflicts.map((candidate) => candidate.id));
+  const nextIds = loaded.profile.preparedItemIds.filter((id) => !removed.has(id));
+  if (!selected) nextIds.push(itemId);
   const profile: PlayerProfile = {
     ...loaded.profile,
     revision: loaded.profile.revision + 1,
-    preparedItemIds: selected
-      ? loaded.profile.preparedItemIds.filter((id) => id !== itemId)
-      : [...loaded.profile.preparedItemIds, itemId],
+    preparedItemIds: nextIds,
   };
+  if (options && !selected && !previewDeployment(preparedItems(profile))) return { ok: false, error: "invalid_selection" };
   if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
   return { ok: true, profile, item: cloneItem(item), loadStatus: loaded.status };
 }
@@ -554,25 +575,9 @@ export function commitRunStart(storage: StorageAdapter, runId: string, startedAt
   if ("ok" in loaded) return loaded;
   if (loaded.profile.activeRun) return { ok: false, error: "active_run_exists" };
   const selectedIds = new Set(loaded.profile.preparedItemIds);
-  const deployedItems = loaded.profile.warehouse.filter((item) => selectedIds.has(item.id)).map(cloneItem);
-  if (deployedItems.length !== selectedIds.size) return { ok: false, error: "invalid_selection" };
-  const deployedWeapons = deployedItems.filter((item) => item.tags.includes("weapon"));
-  if (deployedWeapons.filter((item) => weaponSlotFor(item) === "melee").length > 1
-    || deployedWeapons.filter((item) => weaponSlotFor(item) === "ranged").length > 1
-    || deployedItems.filter((item) => item.armorStats).length > 1) {
+  const deployedItems = preparedItems(loaded.profile).map(cloneItem);
+  if (deployedItems.length !== selectedIds.size || !previewDeployment(deployedItems)) {
     return { ok: false, error: "invalid_selection" };
-  }
-  let rig = createEmptyContainer(ASSAULT_RIG, "deployment-check-rig");
-  let backpack = createEmptyContainer(EXPEDITION_BACKPACK, "deployment-check-backpack");
-  for (const item of deployedItems.filter((candidate) => !candidate.tags.includes("weapon") && !candidate.armorStats)) {
-    const rigPlacement = autoPlaceItem(rig, item);
-    if (rigPlacement.ok) {
-      rig = rigPlacement.value;
-      continue;
-    }
-    const backpackPlacement = autoPlaceItem(backpack, item);
-    if (!backpackPlacement.ok) return { ok: false, error: "invalid_selection" };
-    backpack = backpackPlacement.value;
   }
   const profile: PlayerProfile = {
     ...loaded.profile,

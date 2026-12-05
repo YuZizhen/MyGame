@@ -502,4 +502,19 @@ describe("deployment transactions", () => {
     expect(commitPreparedToggle(storage, axe.id).ok).toBe(true);
     expect(commitPreparedToggle(storage, rifle.id)).toEqual({ ok: false, error: "invalid_selection" });
   });
+
+  it("replaces an equipped slot in one preparation transaction and rejects items that do not fit", () => {
+    const storage = new MemoryStorage();
+    const rifle = { ...pistol, id: "rifle", icon: "rifle" as const };
+    const oversized = { ...ammo, id: "oversized", width: 8, height: 8 };
+    saveProfile(storage, {
+      ...createDefaultProfile(), warehouse: [pistol, rifle, oversized], preparedItemIds: [pistol.id],
+    });
+
+    const replacement = commitPreparedToggle(storage, rifle.id, { fitForDeployment: true });
+    expect(replacement.ok && replacement.profile.preparedItemIds).toEqual([rifle.id]);
+    expect(replacement.ok && replacement.profile.warehouse).toHaveLength(3);
+    expect(commitPreparedToggle(storage, oversized.id, { fitForDeployment: true })).toEqual({ ok: false, error: "invalid_selection" });
+    expect(loadProfile(storage).profile.preparedItemIds).toEqual([rifle.id]);
+  });
 });
