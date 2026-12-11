@@ -1538,6 +1538,10 @@ try {
       && Boolean(run.children.getByName("combat-fx:axe-sweep")) && Boolean(run.children.getByName("combat-fx:axe-hit"));
     run.loadout.weapon = sword;
     window.__ASHEN_GAME__.events.off("audio:event", recordSound);
+    // Keep the following patrol and backpack checks independent of the axe's knockback.
+    enemy.stumble = undefined;
+    enemy.hitReaction = undefined;
+    enemy.sprite.body.reset(targetX, y);
     enemy.patrol.roomId = start.id;
     enemy.patrol.home = { x: targetX, y };
     enemy.attackInterval = 3_000;
