@@ -155,7 +155,7 @@ try {
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     const labels = hub.objects.filter((object) => typeof object.text === "string").map((object) => object.text);
-    return hub.view === "market" && ["远程", "弹药", "护具", "医疗", "甲修", "制式手枪", "购买  -95"].every((text) => labels.includes(text))
+    return hub.view === "market" && ["武器", "弹药", "护具", "医疗", "甲修", "制式手枪", "购买  -95", "结晶法杖", "晶齿锯"].every((text) => labels.includes(text))
       && !labels.includes("出售物资");
   });
   assert(await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName("vault-item-pistol")),
@@ -1766,6 +1766,120 @@ try {
       && hud.hudState.ammoType === "arc" && run.loadout.backpack.pockets.flatMap((pocket) => pocket.placements)
         .find(({ item }) => item.ammoType === "fuel").item.quantity === 60;
   });
+
+  await page.goto(`${BASE_URL}/?qa=chest`);
+  await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+  const crystals = await page.evaluate(async () => {
+    const { RELIC_STOCK } = await import("/src/domain/relicWeapons.ts");
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const { startRoom, tiles, width } = run.dungeon;
+    const { centerX, centerY } = startRoom;
+    const x = (centerX + 0.5) * 64;
+    const y = (centerY + 0.5) * 64;
+    const item = (sku) => ({ ...RELIC_STOCK.find((product) => product.sku === sku).item, id: `qa:${sku}` });
+    const equip = (sku) => {
+      const weapon = item(sku);
+      run.loadout.rangedWeapon = { ...weapon, weaponStats: { ...weapon.weaponStats, loadedAmmo: 10 } };
+      run.selectedWeaponSlot = 2;
+    };
+    for (const mob of run.mobs) {
+      if (mob.isBoss || mob.dead) continue;
+      mob.dead = true;
+      mob.sprite.disableBody(true, true);
+    }
+    run.player.body.reset(x, y);
+    run.cameras.main.centerOn(x, y);
+    run.updateFog(true);
+    run.input.activePointer.position.set(980, 360);
+    run.facing = 0;
+    run.aimDistance = 150;
+    const target = (kind, dx, dy) => {
+      const home = { x: x + dx, y: y + dy };
+      const mob = run.spawnMob(kind, home.x, home.y, {
+        roomId: startRoom.id, home, chestId: `qa-crystal:${kind}:${dx}:${dy}`, trail: [], returning: false,
+      });
+      mob.speed = 0;
+      mob.nextAttackAt = Infinity;
+      return mob;
+    };
+    const ordinary = target("scavenger", 150, 0);
+    const elite = target("brute", 150, 64);
+    const time = run.time.now;
+    equip("crystal_staff");
+    run.performRangedAttack(time);
+    const travels = ordinary.hp === 45 && run.flyingCrystals.length === 1;
+    run.updateFlyingCrystals(time + 200, 200);
+    const firstHit = ordinary.hp === 27 && ordinary.chill?.multiplier === 0.55 && !ordinary.chill.frozenUntil;
+    run.performRangedAttack(time + 550);
+    run.updateFlyingCrystals(time + 750, 200);
+    const frozen = ordinary.hp === 9 && Math.abs(ordinary.chill?.frozenUntil - time - 1400) < 0.01
+      && Boolean(run.children.getByName("combat-fx:freeze-burst"));
+
+    const block = centerY * width + centerX + 1;
+    const floor = tiles[block];
+    tiles[block] = 2;
+    run.performRangedAttack(time + 1100);
+    run.updateFlyingCrystals(time + 1300, 200);
+    const blocked = ordinary.hp === 9 && run.flyingCrystals.length === 0;
+    tiles[block] = floor;
+
+    run.facing = Math.atan2(64, 150);
+    elite.windupEndsAt = time + 2500;
+    for (const offset of [1300, 1850]) {
+      run.performRangedAttack(time + offset);
+      run.updateFlyingCrystals(time + offset + 200, 200);
+    }
+    const resistant = elite.hp === 74 && elite.chill?.multiplier === 0.72 && !elite.chill.frozenUntil
+      && elite.windupEndsAt === time + 2500;
+    const ammo = run.loadout.rangedWeapon.weaponStats.loadedAmmo;
+    for (const mob of [ordinary, elite]) {
+      mob.dead = true;
+      mob.sprite.disableBody(true, true);
+    }
+    run.attackReadyAt = 0;
+    equip("ember_projector");
+    window.__qaCrystalSaw = () => {
+      run.loadout.weapon = item("crystal_saw");
+      run.selectedWeaponSlot = 1;
+      run.attackReadyAt = 0;
+      const front = target("scavenger", 55, 0);
+      const back = target("scavenger", 78, 16);
+      const trace = window.__qaSawCuts = { front, back, cuts: 0 };
+      run.game.events.on("audio:event", (event) => { if (event === "weapon.saw.cut") trace.cuts++; });
+    };
+    return { travels, firstHit, frozen, blocked, resistant, ammo };
+  });
+  assert(crystals.travels && crystals.firstHit && crystals.frozen && crystals.blocked && crystals.resistant && crystals.ammo === 5,
+    `Crystal projectile, protection, or freeze regression: ${JSON.stringify(crystals)}`);
+  await page.waitForFunction(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return run.children.getByName("player-ember-pack")?.visible === true
+      && run.children.getByName("player-ember-hose")?.visible === true
+      && run.children.getByName("player-held-weapon")?.texture.key === "vault-item-ember-nozzle";
+  });
+  assert(await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const player = run.player;
+    const pack = run.children.getByName("player-ember-pack");
+    const nozzle = run.children.getByName("player-held-weapon");
+    const facing = (part) => (part.x - player.x) * Math.cos(player.rotation) + (part.y - player.y) * Math.sin(player.rotation);
+    return facing(pack) < -12 && facing(nozzle) > 5 && Math.hypot(nozzle.x - pack.x, nozzle.y - pack.y) < 90;
+  }), "The ember pack and nozzle must stay behind and in front of the hunter respectively");
+  await saveArtworkPreview("ashen-hunter-ember-pack.png");
+  await page.evaluate(() => window.__qaCrystalSaw());
+  await page.keyboard.down("Space");
+  try {
+    await page.waitForFunction(() => window.__qaSawCuts.cuts >= 3, undefined, { timeout: 8_000 });
+  } finally {
+    await page.keyboard.up("Space");
+  }
+  assert(await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const { front, back } = window.__qaSawCuts;
+    return front.hp <= 18 && back.hp === 45 && !front.stumble && !run.children.getByName("player-ember-pack").visible
+      && run.children.getByName("player-held-weapon").texture.key === "vault-item-crystal-saw";
+  }), "Crystal saw failed to hit only the nearest enemy or to replace the ember rig artwork");
+  await saveArtworkPreview("ashen-hunter-crystal-saw.png");
 
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=chest`);

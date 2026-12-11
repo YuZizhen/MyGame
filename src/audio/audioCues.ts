@@ -93,6 +93,21 @@ export const AUDIO_CUES = {
     { frequency: 5100, endFrequency: 530, durationMs: 120 },
     { frequency: 1800, endFrequency: 940, durationMs: 64, offsetMs: 71, gain: 0.53 },
   ], { frequency: 1180, endFrequency: 240, durationMs: 143, waveform: "sawtooth", gain: 0.58 }),
+  "weapon.frost.cast": impact(100, 0.23, [
+    { frequency: 2950, endFrequency: 1250, durationMs: 81, gain: 0.45 },
+  ], { frequency: 645, endFrequency: 1560, durationMs: 118, waveform: "sine" },
+  { frequency: 1960, endFrequency: 1220, durationMs: 155, offsetMs: 39, gain: 0.42 }),
+  "weapon.frost.impact": impact(90, 0.25, [
+    { frequency: 4900, endFrequency: 1720, durationMs: 105 },
+  ], { frequency: 1930, endFrequency: 1120, durationMs: 133, gain: 0.57 },
+  { frequency: 2560, endFrequency: 2240, durationMs: 61, offsetMs: 27, gain: 0.30 }),
+  "weapon.saw.spin": impact(125, 0.17, [
+    { frequency: 1120, endFrequency: 760, durationMs: 128, gain: 0.55 },
+  ], { frequency: 158, endFrequency: 285, durationMs: 148, waveform: "sawtooth", gain: 0.54 }),
+  "weapon.saw.cut": impact(120, 0.25, [
+    { frequency: 3600, endFrequency: 1080, durationMs: 96 },
+    { frequency: 2130, endFrequency: 770, durationMs: 71, offsetMs: 48, gain: 0.6 },
+  ], { frequency: 264, endFrequency: 118, durationMs: 139, waveform: "triangle", gain: 0.68 }),
   "weapon.reload.start": cue(120, 0.12, { frequency: 260, durationMs: 65, waveform: "triangle", endFrequency: 190 }),
   "weapon.reload.complete": cue(120, 0.15, { frequency: 310, durationMs: 65, waveform: "square", endFrequency: 440 }),
   "combat.melee.hit": impact(65, 0.30, [

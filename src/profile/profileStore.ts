@@ -120,7 +120,7 @@ const ITEM_TAGS = new Set([
   "red_cargo",
 ]);
 const ITEM_RARITIES = new Set(["common", "magic", "rare", "red"]);
-const ITEM_ICONS = new Set(["gem", "pouch", "ring", "blade", "scroll", "helm", "axe", "armor", "repair", "relic", "pistol", "rifle", "ammo", "medkit", "ember-projector", "arc-projector", "fuel", "arc-cell"]);
+const ITEM_ICONS = new Set(["gem", "pouch", "ring", "blade", "scroll", "helm", "axe", "armor", "repair", "relic", "pistol", "rifle", "ammo", "medkit", "ember-projector", "arc-projector", "fuel", "arc-cell", "crystal-staff", "crystal-shot", "crystal-saw"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

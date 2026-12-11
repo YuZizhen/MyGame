@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import actorsUrl from "../assets/vault-art/actors-v2.png";
 import cavePropsUrl from "../assets/vault-art/cave-props.webp";
 import chestsUrl from "../assets/vault-art/chests.webp";
+import crystalArmoryUrl from "../assets/vault-art/crystal-armory.webp";
 import entranceUrl from "../assets/vault-art/entrance.jpg";
 import gatekeeperUrl from "../assets/vault-art/gatekeeper-v2.png";
 import inventoryGearUrl from "../assets/vault-art/inventory-gear.png";
@@ -32,6 +33,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image(INVENTORY_ATLASES.gear, inventoryGearUrl);
     this.load.image(INVENTORY_ATLASES.supplies, inventorySuppliesUrl);
     this.load.image(INVENTORY_ATLASES.relics, relicWeaponsUrl);
+    this.load.image(INVENTORY_ATLASES.armory, crystalArmoryUrl);
   }
 
   create(): void {

@@ -1,6 +1,6 @@
 # 灰烬地穴 · 开发交接
 
-更新日期：2026-12-03
+更新日期：2026-12-12
 
 开发分支：`codex/container-system-hardening`  
 经济与护甲阶段的基线：`2f67c46`（护甲、甲修、交易行分类和弹药合并）
@@ -11,6 +11,7 @@
 
 ## 已完成
 
+- **结晶武器与背负喷火器**：结晶法杖装填霜晶，弹体飞行中撞墙会消失；两次命中可短暂冻结普通敌人，精英和首领获得减速。晶齿锯在近战槽使用，可按住连续切割最近的目标。余烬喷射器在手持时显示背罐、软管和独立喷口。新装备可在战前整备，并从交易行或宝箱获取。数值见 [relicWeapons.ts](src/domain/relicWeapons.ts)，减速规则见 [CrystalChill.ts](src/game/CrystalChill.ts)。
 - **地图与撤离**：固定 `144×88`、24 房间的地牢，带战争迷雾、已探索区域小地图和 Boss 镜头调整。右下橙色出口开局可用，只允许丢包撤离，无需击败 Boss。右上完整撤离门击败 Boss 后开放。丢包撤保留已装备的两把武器、护甲和胸挂，失去背包及其中物品。
 - **搜刮与整备**：宝箱逐件揭示，稀有物品搜索更久。支持详情、双击拾取、拖拽、旋转、退回箱子和确认丢弃。胸挂与背包各自有口袋规则，赤红货物不得进入胸挂。
 - **宝箱美术与搜索网格**：四类宝箱分别使用木箱、铜扣铁箱、玄武岩暗箱和守门人宝库的透明 WebP 图集，在场景里分层打开箱盖。箱内物品从未知状态起就按真实尺寸占格，搜索后原位揭示，取走后留下空位。退回物资放满一页时可翻页。
@@ -56,7 +57,7 @@
 
 ## 验证与代码入口
 
-- 当前验证：98 项单元测试、生产构建和完整浏览器回归通过。新增用例验证件数区间、红货、腐化加成和重开时沿用剩余物资。
+- 当前验证：`npm run check:full` 已通过，包含 112 项单元测试、生产构建及完整浏览器回归。本轮覆盖霜晶飞行、隔墙阻挡、冻结和精英抗性，以及晶齿锯持续攻击和背负喷火器的持握位置。
 - 运行与复测：`npm run dev` 启动游戏，`npm run check:full` 执行完整检查。浏览器场景入口见 [scripts/e2e.mjs](scripts/e2e.mjs)，完整历史见 [docs/PROGRESS.md](docs/PROGRESS.md)。
 - 领域规则见 [loadout.ts](src/domain/loadout.ts)、[armor.ts](src/domain/armor.ts) 和 [combatInventory.ts](src/domain/combatInventory.ts)。购买、整备、撤离与仓库事务见 [profileStore.ts](src/profile/profileStore.ts)。
 - 前厅与仓库界面见 [HubScene.ts](src/game/HubScene.ts)，战斗、地牢与 HUD 分别见 [GameScene.ts](src/game/GameScene.ts)、[DungeonGenerator.ts](src/game/DungeonGenerator.ts) 和 [HudScene.ts](src/game/HudScene.ts)。

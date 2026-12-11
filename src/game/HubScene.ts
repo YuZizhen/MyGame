@@ -30,7 +30,7 @@ import { drawPreparationHunter } from "./PreparationHunter";
 type HubView = "home" | "warehouse" | "market" | "preparation";
 const VIEW_LABELS = { home: "灰烬前厅", warehouse: "仓库", market: "灰市交易行", preparation: "战前配装" };
 const MARKET_CATEGORIES = [
-  { label: "远程", matches: (item: MarketCatalogItem["item"]) => item.weaponStats?.kind === "ranged" },
+  { label: "武器", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("weapon") },
   { label: "弹药", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("ammo") },
   { label: "护具", matches: (item: MarketCatalogItem["item"]) => Boolean(item.armorStats) },
   { label: "医疗", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("medicine") },

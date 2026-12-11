@@ -12,9 +12,9 @@ export type ContainerKind = "rig" | "backpack" | "chest";
 export type StoredContainerSlot = "rig" | "backpack";
 export type ExtractionMode = "normal" | "drop_pack";
 export type ItemRarity = "common" | "magic" | "rare" | "red";
-export type ItemIcon = "gem" | "pouch" | "ring" | "blade" | "scroll" | "helm" | "axe" | "armor" | "repair" | "relic" | "pistol" | "rifle" | "ammo" | "medkit" | "ember-projector" | "arc-projector" | "fuel" | "arc-cell";
+export type ItemIcon = "gem" | "pouch" | "ring" | "blade" | "scroll" | "helm" | "axe" | "armor" | "repair" | "relic" | "pistol" | "rifle" | "ammo" | "medkit" | "ember-projector" | "arc-projector" | "fuel" | "arc-cell" | "crystal-staff" | "crystal-shot" | "crystal-saw";
 export type WeaponKind = "melee" | "ranged";
-export const AMMO_TYPES = ["light", "rifle", "fuel", "arc"] as const;
+export const AMMO_TYPES = ["light", "rifle", "fuel", "arc", "frost"] as const;
 export type AmmoType = typeof AMMO_TYPES[number];
 
 export function isAmmoType(value: unknown): value is AmmoType {

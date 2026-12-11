@@ -518,7 +518,9 @@ describe("deployment transactions", () => {
     expect(loadProfile(storage).profile.preparedItemIds).toEqual([rifle.id]);
   });
 
-  it.each([["ember_projector", "ember_fuel", "fuel"], ["arc_projector", "arc_cell", "arc"]] as const)(
+  it.each([
+    ["ember_projector", "ember_fuel", "fuel"], ["arc_projector", "arc_cell", "arc"], ["crystal_staff", "frost_shard", "frost"],
+  ] as const)(
     "purchases, saves, and deploys %s with its own ammo", (weaponSku, ammoSku, ammoType) => {
       const storage = new MemoryStorage();
       expect(commitMarketPurchase(storage, weaponSku, "weapon").ok).toBe(true);

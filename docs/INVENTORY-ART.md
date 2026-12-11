@@ -4,6 +4,7 @@
 
 - `src/assets/vault-art/inventory-gear.png`：剑、斧、胸甲、头盔、两类远程武器、弹药、背包和胸挂。
 - `src/assets/vault-art/inventory-supplies.png`：宝石、钱袋、指环、卷轴、遗物、医疗包、甲修、绷带和药瓶。
+- `src/assets/vault-art/crystal-armory.webp`：双燃油背罐、火蜥蜴喷口、结晶法杖、晶齿锯和霜晶碎片。以现有遗器图集的青黑钢材、暗铜和皮革为参考，经 ImageGen 生成并编码为带透明通道的 WebP。交易行图标合成背罐与喷口，局内用两个独立持握锚点并绘制软管。
 
 ## 完整提示词
 

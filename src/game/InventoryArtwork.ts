@@ -1,12 +1,19 @@
 import type Phaser from "phaser";
 import type { ItemIcon } from "../domain/loadout";
 
-export const INVENTORY_ATLASES = { gear: "vault-gear-art", supplies: "vault-supply-art", relics: "vault-relic-weapons-art" } as const;
+export const INVENTORY_ATLASES = {
+  gear: "vault-gear-art", supplies: "vault-supply-art", relics: "vault-relic-weapons-art", armory: "vault-crystal-armory",
+} as const;
 
-type InventoryIcon = ItemIcon | "backpack" | "rig" | "bandage" | "potion";
+type InventoryIcon = ItemIcon | "backpack" | "rig" | "bandage" | "potion" | "ember-pack" | "ember-nozzle";
+type AtlasRegion = readonly [x: number, y: number, width: number, height: number];
 const GEAR = ["blade", "axe", "armor", "helm", "pistol", "rifle", "ammo", "backpack", "rig"] as const;
 const SUPPLIES = ["gem", "pouch", "ring", "scroll", "relic", "medkit", "repair", "bandage", "potion"] as const;
 const RELICS = ["ember-projector", "arc-projector", "fuel", "arc-cell"] as const;
+const ARMORY = ["ember-pack", "ember-nozzle", "crystal-staff", "crystal-saw", "crystal-shot"] as const;
+const ARMORY_REGIONS: readonly AtlasRegion[] = [
+  [0, 0, 512, 512], [512, 0, 512, 512], [1024, 0, 512, 512], [0, 512, 576, 512], [576, 512, 448, 512],
+];
 const iconKey = (icon: InventoryIcon): string => `vault-item-${icon}`;
 
 export const weaponArtworkKey = iconKey;
@@ -15,26 +22,45 @@ export function prepareInventoryArtwork(scene: Phaser.Scene): void {
   cropAtlas(scene, INVENTORY_ATLASES.gear, GEAR);
   cropAtlas(scene, INVENTORY_ATLASES.supplies, SUPPLIES);
   cropAtlas(scene, INVENTORY_ATLASES.relics, RELICS);
+  cropAtlas(scene, INVENTORY_ATLASES.armory, ARMORY, ARMORY_REGIONS);
+  assembleEmberIcon(scene);
 }
 
-function cropAtlas(scene: Phaser.Scene, key: string, icons: readonly InventoryIcon[]): void {
+function assembleEmberIcon(scene: Phaser.Scene): void {
+  const packKey = iconKey("ember-pack");
+  const nozzleKey = iconKey("ember-nozzle");
+  if (!scene.textures.exists(packKey) || !scene.textures.exists(nozzleKey)) return;
+  const pack = scene.textures.get(packKey).getSourceImage();
+  const nozzle = scene.textures.get(nozzleKey).getSourceImage();
+  if (!(pack instanceof HTMLCanvasElement) || !(nozzle instanceof HTMLCanvasElement)) return;
+  const key = iconKey("ember-projector");
+  if (scene.textures.exists(key)) scene.textures.remove(key);
+  const icon = scene.textures.createCanvas(key, 515, 450);
+  if (!icon) return;
+  icon.context.drawImage(pack, 3, 3, 383, 444);
+  icon.context.drawImage(nozzle, 206, 194, 307, 194);
+  icon.refresh();
+}
+
+function cropAtlas(scene: Phaser.Scene, key: string, icons: readonly InventoryIcon[], regions?: readonly AtlasRegion[]): void {
   if (!scene.textures.exists(key)) return;
   const source = scene.textures.get(key).getSourceImage();
   if (!(source instanceof HTMLImageElement)) return;
-  const columns = Math.sqrt(icons.length);
-  const cellWidth = Math.floor(source.width / columns);
-  const cellHeight = Math.floor(source.height / columns);
+  const columns = Math.ceil(Math.sqrt(icons.length));
+  const gridWidth = Math.floor(source.width / columns);
+  const gridHeight = Math.floor(source.height / columns);
   const cell = document.createElement("canvas");
-  cell.width = cellWidth;
-  cell.height = cellHeight;
   const context = cell.getContext("2d", { willReadFrequently: true });
   if (!context) return;
   icons.forEach((icon, index) => {
     const name = iconKey(icon);
     if (scene.textures.exists(name)) return;
-    context.clearRect(0, 0, cellWidth, cellHeight);
-    context.drawImage(source, index % columns * cellWidth, Math.floor(index / columns) * cellHeight,
-      cellWidth, cellHeight, 0, 0, cellWidth, cellHeight);
+    const [x, y, cellWidth, cellHeight] = regions?.[index] ?? [
+      index % columns * gridWidth, Math.floor(index / columns) * gridHeight, gridWidth, gridHeight,
+    ];
+    cell.width = cellWidth;
+    cell.height = cellHeight;
+    context.drawImage(source, x, y, cellWidth, cellHeight, 0, 0, cellWidth, cellHeight);
     const { data } = context.getImageData(0, 0, cellWidth, cellHeight);
     let left = cellWidth;
     let top = cellHeight;

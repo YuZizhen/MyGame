@@ -65,8 +65,9 @@ describe("generateChestLoot", () => {
     const weapons = items.filter((item) => item.tags.includes("weapon"));
     expect(weapons.length).toBeGreaterThan(0);
     expect(weapons.every((item) => item.weaponStats !== undefined)).toBe(true);
-    expect(weapons.filter((item) => item.weaponStats!.kind !== "ranged").every((item) => item.weaponStats!.damage >= 30 && item.weaponStats!.damage <= 38)).toBe(true);
-    expect(weapons.filter((item) => item.weaponStats!.kind === "ranged" && item.weaponStats!.ammoType !== "fuel")
+    expect(weapons.filter((item) => item.weaponStats!.kind !== "ranged" && item.templateId !== "crystal_saw")
+      .every((item) => item.weaponStats!.damage >= 30 && item.weaponStats!.damage <= 38)).toBe(true);
+    expect(weapons.filter((item) => item.weaponStats!.kind === "ranged" && !["fuel", "frost"].includes(item.weaponStats!.ammoType!))
       .every((item) => item.weaponStats!.damage >= 20 && item.weaponStats!.damage <= 32)).toBe(true);
     expect(items.filter((item) => !item.tags.includes("weapon")).every((item) => item.weaponStats === undefined)).toBe(true);
   });
@@ -88,8 +89,17 @@ describe("generateChestLoot", () => {
     const hidden = Array.from({ length: 200 }, (_, seed) => generateChestLoot("hidden", "hidden", seed)).flat();
     expect(hidden.some((item) => item.templateId === "ember_projector" && item.weaponStats?.ammoType === "fuel")).toBe(true);
     expect(hidden.some((item) => item.templateId === "arc_projector" && item.weaponStats?.ammoType === "arc")).toBe(true);
+    const saw = hidden.find((item) => item.templateId === "crystal_saw")?.weaponStats;
+    expect(saw).toMatchObject({ kind: "melee", range: 72 });
+    expect(saw!.damage).toBeGreaterThanOrEqual(9);
+    expect(saw!.damage).toBeLessThanOrEqual(13);
+    const staff = hidden.find((item) => item.templateId === "crystal_staff")?.weaponStats;
+    expect(staff).toMatchObject({ kind: "ranged", ammoType: "frost" });
+    expect(staff!.damage).toBeGreaterThanOrEqual(18);
+    expect(staff!.damage).toBeLessThanOrEqual(22);
     expect(supply.flat().some((item) => item.ammoType === "fuel")).toBe(true);
     expect(supply.flat().some((item) => item.ammoType === "arc" && item.quantity! <= 12)).toBe(true);
+    expect(supply.flat().some((item) => item.ammoType === "frost" && item.quantity! <= 15)).toBe(true);
   });
 });
 

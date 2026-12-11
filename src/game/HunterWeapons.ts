@@ -27,9 +27,13 @@ const WEAPON_ART = {
   axe: { size: 57, grip: [0.18, 0.86], angle: 0.78 },
   pistol: { size: 37, grip: [0.15, 0.72], angle: 0, muzzle: [0.96, 0.21], support: [0.31, 0.53] },
   rifle: { size: 65, grip: [0.32, 0.66], angle: 0.63, muzzle: [0.98, 0.051], support: [0.57, 0.45] },
-  "ember-projector": { size: 58, grip: [0.19, 0.63], angle: 0.21, muzzle: [0.96, 0.38], support: [0.52, 0.66] },
+  "ember-projector": { size: 56, grip: [0.17, 0.68], angle: 0.14, muzzle: [0.97, 0.27], support: [0.46, 0.41] },
   "arc-projector": { size: 66, grip: [0.14, 0.67], angle: 0.23, muzzle: [0.98, 0.39], support: [0.58, 0.52] },
+  "crystal-staff": { size: 87, grip: [0.39, 0.63], angle: 0.79, muzzle: [0.97, 0.04], support: [0.55, 0.49] },
+  "crystal-saw": { size: 65, grip: [0.09, 0.53], angle: 0.08, support: [0.31, 0.21] },
 } as const;
+
+const heldWeaponKey = (look: keyof typeof WEAPON_ART) => weaponArtworkKey(look === "ember-projector" ? "ember-nozzle" : look);
 
 type Point = { x: number; y: number };
 type Arm = { image: Phaser.GameObjects.Image; joint: Point; hand: Point };
@@ -38,6 +42,7 @@ type BodyPose = Point & { width: number; height: number; rotation: number; depth
 const SWING = {
   blade: { duration: 190, followThrough: 0.27, start: -0.52, end: 1.20 },
   axe: { duration: 330, followThrough: 0.41, start: -0.94, end: 1.55 },
+  "crystal-saw": { duration: 155, followThrough: 0.25, start: -0.21, end: 0.29 },
 } as const;
 
 export function attachHunterWeapons(scene: Phaser.Scene) {
@@ -47,8 +52,11 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
     return { image: image.setOrigin(joint.x, joint.y), joint, hand };
   });
   const weapon = scene.add.image(0, 0, weaponArtworkKey("blade")).setName("player-held-weapon");
+  const pack = scene.add.image(0, 0, weaponArtworkKey("ember-pack")).setName("player-ember-pack").setVisible(false);
+  const hose = scene.add.graphics().setName("player-ember-hose").setVisible(false);
   let swing: { startedAt: number; look: MeleeLook; temporary: boolean } | undefined;
   let shotAt = -Infinity;
+  let shotLook: ReturnType<typeof weaponLook> | undefined;
   let muzzle: Point | undefined;
 
   const render = (pose: BodyPose, time: number, item: ItemInstance | undefined, reload: number, stride: number): void => {
@@ -56,6 +64,8 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
       support.image.setVisible(false);
       primary.image.setVisible(false);
       weapon.setVisible(false);
+      pack.setVisible(false);
+      hose.setVisible(false);
       muzzle = undefined;
       return;
     }
@@ -64,10 +74,10 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
     if (elapsed >= 1) swing = undefined;
     const look = swing?.temporary ? swing.look : weaponLook(item);
     const art = WEAPON_ART[look];
-    const key = weaponArtworkKey(look);
+    const key = heldWeaponKey(look);
     const ranged = "muzzle" in art;
     const rifle = look === "rifle" || look === "arc-projector";
-    const recoil = ranged ? Math.max(0, 1 - (time - shotAt) / (rifle ? 154 : 100)) ** 2 : 0;
+    const recoil = ranged && shotLook === look ? Phaser.Math.Clamp(1 - (time - shotAt) / (rifle ? 154 : 100), 0, 1) ** 2 : 0;
     const reloadTilt = ranged ? reload * 0.58 : 0;
     let swingArc = 0;
     if (!ranged && swing && motion) {
@@ -99,7 +109,7 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
     if (weapon.depth !== pose.depth + 0.1) weapon.setDepth(pose.depth + 0.1);
     if (weapon.tintTopLeft !== pose.tint) weapon.setTint(pose.tint);
     const shoulderPoint = shoulder(support);
-    if (ranged) {
+    if ("support" in art) {
       const brace = weaponPoint(weapon, art.support);
       const x = brace.x - shoulderPoint.x;
       const y = brace.y - shoulderPoint.y;
@@ -108,12 +118,32 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
       const rotation = Math.atan2(y, x) - Math.atan2(handY, handX);
       const reach = Math.hypot(x, y) / Math.hypot(handX, handY);
       placeArm(support, pose, shoulderPoint, rotation, Phaser.Math.Clamp(reach, 0.63, 1.3), pose.depth + 0.19);
-      muzzle = weapon.visible ? weaponPoint(weapon, art.muzzle) : undefined;
+      muzzle = ranged && weapon.visible ? weaponPoint(weapon, art.muzzle) : undefined;
     } else {
       // Tuck the far arm against the coat in melee, with a small counter-swing for balance.
       const tuckedAngle = 2.33 - stride * 0.09 - swingArc * 0.13;
       placeArm(support, pose, shoulderPoint, pose.rotation + tuckedAngle, 0.69, pose.depth - 0.1);
       muzzle = undefined;
+    }
+
+    const showPack = look === "ember-projector" && weapon.visible;
+    pack.setVisible(showPack);
+    hose.setVisible(showPack);
+    if (showPack) {
+      const center = transformed(-23, 0);
+      pack.setPosition(center.x, center.y).setRotation(pose.rotation - Math.PI / 2)
+        .setScale(pose.width * 0.55 / Math.max(pack.width, pack.height)).setAlpha(pose.alpha);
+      if (pack.depth !== pose.depth + 0.045) pack.setDepth(pose.depth + 0.045);
+      if (pack.tintTopLeft !== pose.tint) pack.setTint(pose.tint);
+      const outlet = transformed(-32, 9);
+      const curve = transformed(-13, 39);
+      const intake = weaponPoint(weapon, [0.075, 0.94]);
+      const points = new Phaser.Curves.QuadraticBezier(
+        new Phaser.Math.Vector2(outlet), new Phaser.Math.Vector2(curve), new Phaser.Math.Vector2(intake),
+      ).getPoints(12);
+      if (hose.depth !== pose.depth + 0.07) hose.setDepth(pose.depth + 0.07);
+      hose.clear().setAlpha(pose.alpha).lineStyle(5, 0x171310, 0.92).strokePoints(points)
+        .lineStyle(1.5, 0xa56830, 0.82).strokePoints(points);
     }
   };
 
@@ -124,12 +154,15 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
     },
     shoot(time: number, item: ItemInstance): Point | undefined {
       shotAt = time;
-      return weapon.texture.key === weaponArtworkKey(weaponLook(item)) ? muzzle : undefined;
+      shotLook = weaponLook(item);
+      return weapon.texture.key === heldWeaponKey(shotLook) ? muzzle : undefined;
     },
     destroy() {
       support.image.destroy();
       primary.image.destroy();
       weapon.destroy();
+      pack.destroy();
+      hose.destroy();
     },
   };
 }

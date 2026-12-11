@@ -10,6 +10,7 @@ export const AMMO_INFO: Record<AmmoType, { name: string; unit: string; load: str
   rifle: { name: "步枪弹药", unit: "发", load: "换弹" },
   fuel: { name: "余烬燃油", unit: "单位", load: "补充燃油" },
   arc: { name: "雷晶芯", unit: "枚", load: "更换晶芯" },
+  frost: { name: "霜晶碎片", unit: "枚", load: "装填霜晶" },
 };
 
 export function formatAmmo(quantity: number, type?: AmmoType): string {
@@ -36,5 +37,20 @@ export const RELIC_STOCK = [
   { sku: "arc_cell", price: 48, item: {
     definitionId: "arc_cell", name: AMMO_INFO.arc.name, width: 1, height: 1, tags: ["ammo"],
     icon: "arc-cell", value: 280, corruption: 0, ammoType: "arc", quantity: 12, maxQuantity: 60,
+  } },
+  { sku: "crystal_staff", price: 210, item: {
+    definitionId: "crystal_staff", name: "结晶法杖", width: 1, height: 3, tags: ["weapon", "valuable"],
+    icon: "crystal-staff", value: 210, corruption: 0, rarity: "magic",
+    weaponStats: { kind: "ranged", damage: 18, attackIntervalMs: 550, critChance: 0, range: 520,
+      magazineSize: 10, loadedAmmo: 0, reloadMs: 1400, ammoType: "frost" },
+  } },
+  { sku: "frost_shard", price: 38, item: {
+    definitionId: "frost_shard", name: AMMO_INFO.frost.name, width: 1, height: 1, tags: ["ammo"],
+    icon: "crystal-shot", value: 180, corruption: 0, ammoType: "frost", quantity: 15, maxQuantity: 60,
+  } },
+  { sku: "crystal_saw", price: 145, item: {
+    definitionId: "crystal_saw", name: "晶齿锯", width: 2, height: 2, tags: ["weapon", "valuable"],
+    icon: "crystal-saw", value: 145, corruption: 0, rarity: "magic",
+    weaponStats: { kind: "melee", damage: 9, attackIntervalMs: 165, critChance: 0, range: 72 },
   } },
 ] as const satisfies readonly { sku: string; price: number; item: Omit<ItemInstance, "id"> }[];

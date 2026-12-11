@@ -3,7 +3,7 @@ import type { MeleeLook, RangedLook } from "./WeaponAppearance";
 
 type Point = { x: number; y: number };
 type Arc = { radius: number; facing: number; spread: number };
-export type BurstKind = "hit" | "axe-hit" | "critical" | "armor" | "boss" | "stone" | "scorch" | "arc-hit";
+export type BurstKind = "hit" | "axe-hit" | "critical" | "armor" | "boss" | "stone" | "scorch" | "arc-hit" | "saw-hit" | "frost-hit";
 
 const BURSTS = {
   hit: { color: 0xf7a044, core: 0xffe9ae, count: 10, reach: 42, duration: 220 },
@@ -14,11 +14,14 @@ const BURSTS = {
   stone: { color: 0xb08057, core: 0xf1d4a4, count: 8, reach: 33, duration: 215 },
   scorch: { color: 0xf97026, core: 0xffe080, count: 6, reach: 30, duration: 178 },
   "arc-hit": { color: 0x9b91ff, core: 0xc8fbff, count: 10, reach: 48, duration: 234 },
+  "saw-hit": { color: 0xcb71f8, core: 0xffdcad, count: 11, reach: 36, duration: 170 },
+  "frost-hit": { color: 0x70bffc, core: 0xe0ffff, count: 9, reach: 46, duration: 230 },
 } as const;
 
 const SWEEPS = {
   blade: { name: "sweep", color: 0x83cadd, edge: 0xe7faff, duration: 156, glow: 12, width: 15, edgeWidth: 2, speed: 1.9 },
   axe: { name: "axe-sweep", color: 0xf58b3b, edge: 0xffdda6, duration: 285, glow: 24, width: 34, edgeWidth: 4, speed: 1.4 },
+  "crystal-saw": { name: "saw-sweep", color: 0xa963ec, edge: 0xffdebc, duration: 145, glow: 18, width: 21, edgeWidth: 3, speed: 1.6 },
   boss: { name: "boss-sweep", color: 0xff5e35, edge: 0xffedc7, duration: 295, glow: 24, width: 32, edgeWidth: 4, speed: 1.55 },
 } as const;
 
@@ -182,6 +185,26 @@ export function showArcBolt(scene: Phaser.Scene, start: Point, end: Point, chain
   bolt.lineStyle(2, 0xd8ffff, 1).strokePoints(points);
   bolt.fillStyle(0xd4fdff, 0.88).fillCircle(0, 0, chain ? 4 : 8);
   scene.tweens.add({ targets: bolt, alpha: 0, duration: chain ? 195 : 150, onComplete: () => bolt.destroy() });
+}
+
+export function createFlyingCrystal(scene: Phaser.Scene, start: Point, facing: number): Phaser.GameObjects.Graphics {
+  const shard = transient(scene, "flying-crystal", start).setRotation(facing);
+  shard.fillStyle(0x63aaf4, 0.24).fillEllipse(-4, 0, 55, 15);
+  shard.fillStyle(0x8ac5ff, 0.52).fillTriangle(-33, 0, -2, -6, -2, 6);
+  shard.fillStyle(0x83daf4, 0.94).fillPoints([{ x: -9, y: 0 }, { x: -1, y: -8 }, { x: 13, y: 0 }, { x: -1, y: 7 }], true);
+  shard.fillStyle(0xe6ffff, 1).fillTriangle(-5, 0, -1, -7, 12, 0);
+  return shard;
+}
+
+export function showFreezeBurst(scene: Phaser.Scene, origin: Point, duration: number): void {
+  const ice = transient(scene, "freeze-burst", origin);
+  ice.fillStyle(0x94cfff, 0.23).fillEllipse(0, 9, 61, 28);
+  ice.lineStyle(2, 0xccedff, 0.89).strokeEllipse(0, 9, 62, 28);
+  ice.fillStyle(0x9edafa, 0.88);
+  for (const [x, y, width, height] of [[-24, 13, 8, 20], [18, 14, 10, 28], [-5, 21, 12, 17]]) {
+    ice.fillTriangle(x - width / 2, y, x + width / 2, y, x, y - height);
+  }
+  scene.tweens.add({ targets: ice, alpha: 0, duration, onComplete: () => ice.destroy() });
 }
 
 export function showBossShockwave(scene: Phaser.Scene, origin: Point, radius: number): void {

@@ -17,7 +17,7 @@ interface LootTemplate {
   baseValue: number;
   icon: LootItem["icon"];
   tags: LootItem["tags"];
-  weaponBase?: Pick<WeaponStats, "damage" | "attackIntervalMs">;
+  weaponBase?: Pick<WeaponStats, "damage" | "attackIntervalMs" | "range">;
   rangedBase?: Omit<WeaponStats, "critChance">;
   ammoType?: AmmoType;
   medicalStats?: MedicalStats;
@@ -46,7 +46,8 @@ const TEMPLATES: LootTemplate[] = [
 const RELIC_TEMPLATES: LootTemplate[] = RELIC_STOCK.map(({ item }) => ({
   id: item.definitionId, name: item.name, width: item.width, height: item.height, baseValue: item.value,
   icon: item.icon, tags: [...item.tags],
-  rangedBase: "weaponStats" in item ? item.weaponStats : undefined,
+  weaponBase: "weaponStats" in item && item.weaponStats.kind === "melee" ? item.weaponStats : undefined,
+  rangedBase: "weaponStats" in item && item.weaponStats.kind === "ranged" ? item.weaponStats : undefined,
   ammoType: "ammoType" in item ? item.ammoType : undefined,
 }));
 const RELIC_SUPPLIES = RELIC_TEMPLATES.filter((item) => item.ammoType);
@@ -149,7 +150,7 @@ export function generateChestLoot(chestId: string, type: ChestType, seed: number
       tags: template.tags,
       weaponStats: weaponStatsFor(template, rarity),
       quantity: template.ammoType
-        ? (template.ammoType === "arc" ? 4 + Math.floor(seededValue(seed * 149 + index * 71) * 9)
+        ? (template.ammoType === "arc" || template.ammoType === "frost" ? 4 + Math.floor(seededValue(seed * 149 + index * 71) * 9)
           : 20 + Math.floor(seededValue(seed * 149 + index * 71) * 41))
         : undefined,
       maxQuantity: template.ammoType ? 60 : undefined,

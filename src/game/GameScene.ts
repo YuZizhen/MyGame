@@ -1,6 +1,8 @@
 import Phaser from "phaser";
-import { showArcBolt, showBossShockwave, showFlameCone, showImpact, showShot, showSweep, type BurstKind } from "./CombatEffects";
+import { createFlyingCrystal, showArcBolt, showBossShockwave, showFlameCone, showFreezeBurst, showImpact, showShot, showSweep, type BurstKind } from "./CombatEffects";
 import { meleeLook, rangedLook } from "./WeaponAppearance";
+import { applyCrystalChill, chilledMovement, type CrystalChill } from "./CrystalChill";
+import { crystalContactDistance } from "./CrystalProjectile";
 import { AXE_STUMBLE_MS, AXE_STUMBLE_RECOVERY_MS, enemyHitPose, stumbleSpeed, type EnemyHitReaction } from "./EnemyHitReaction";
 import { corruptionEffects, itemCorruption } from "./Corruption";
 import { createCorruptionAura } from "./CorruptionArtwork";
@@ -76,6 +78,7 @@ const BOSS_VISION_RADIUS = 13;
 const MOB_ALERT_RANGE = 4 * TILE_SIZE;
 const MOB_LEASH_RANGE = 7 * TILE_SIZE;
 const MOB_SIGHT_MEMORY_MS = 1500;
+const CRYSTAL_SPEED = 960;
 const STARTER_WEAPON_STATS: WeaponStats = { kind: "melee", damage: 18, attackIntervalMs: 520, critChance: 0 };
 
 type MobKind = "scavenger" | "stalker" | "brute" | "boss";
@@ -83,6 +86,13 @@ type MobKind = "scavenger" | "stalker" | "brute" | "boss";
 interface WorldPoint {
   x: number;
   y: number;
+}
+
+interface FlyingCrystal {
+  artwork: Phaser.GameObjects.Graphics;
+  direction: WorldPoint;
+  remaining: number;
+  stats: WeaponStats;
 }
 
 interface MobPatrol {
@@ -111,6 +121,7 @@ interface MobCombatState {
   avoidanceDirection: 1 | -1;
   dead: boolean;
   hitReaction?: EnemyHitReaction;
+  chill?: CrystalChill;
   stumble?: { elapsed: number; direction: number };
   canStumbleAt: number;
 }
@@ -212,7 +223,9 @@ export class GameScene extends Phaser.Scene {
   private exploredRooms = new Set<number>();
   private hp = PLAYER_MAX_HP;
   private reloadAction?: ReloadAction;
-  private fuelTrigger?: { pointer: Phaser.Input.Pointer; downTime: number };
+  private attackTrigger?: { pointer: Phaser.Input.Pointer; downTime: number };
+  private flyingCrystals: FlyingCrystal[] = [];
+  private aimDistance = 200;
   private medicalAction?: MedicalAction;
   private repairAction?: ArmorRepairAction;
   private selectedWeaponSlot: 1 | 2 = 1;
@@ -438,6 +451,8 @@ export class GameScene extends Phaser.Scene {
         .setScale(0.61 + alpha * 0.21 + Math.sin(time * 0.0027) * 0.017, 0.39 + alpha * 0.14);
     }
     if (this.runState !== "playing") {
+      for (const { artwork } of this.flyingCrystals) artwork.destroy();
+      this.flyingCrystals.length = 0;
       this.player.setVelocity(0, 0);
       if (Phaser.Input.Keyboard.JustDown(this.controls.restart)) this.returnToHub();
       return;
@@ -501,6 +516,7 @@ export class GameScene extends Phaser.Scene {
       else this.updatePlayer(time);
     }
     this.updateChestLights(time);
+    this.updateFlyingCrystals(time, delta);
     this.updateEnemies(time);
     if (this.runState !== "playing") return;
     this.checkRoomDiscovery();
@@ -542,7 +558,9 @@ export class GameScene extends Phaser.Scene {
     this.exploredRooms = new Set<number>();
     this.hp = PLAYER_MAX_HP;
     this.reloadAction = undefined;
-    this.fuelTrigger = undefined;
+    this.attackTrigger = undefined;
+    this.flyingCrystals = [];
+    this.aimDistance = 200;
     this.medicalAction = undefined;
     this.repairAction = undefined;
     this.selectedWeaponSlot = 1;
@@ -1858,7 +1876,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.cancelCombatAction("切换武器，动作已取消");
-    this.fuelTrigger = undefined;
+    this.attackTrigger = undefined;
     this.selectedWeaponSlot = slot;
     this.game.events.emit("hud:banner", `已切换至 ${weapon.name}`);
     this.emitHudState();
@@ -1906,7 +1924,8 @@ export class GameScene extends Phaser.Scene {
   private updateFacing(): void {
     const pointer = this.input.activePointer;
     const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-    if (Phaser.Math.Distance.Between(this.player.x, this.player.y, point.x, point.y) > 12) {
+    this.aimDistance = Phaser.Math.Distance.BetweenPoints(this.player, point);
+    if (this.aimDistance > 12) {
       this.facing = Phaser.Math.Angle.Between(this.player.x, this.player.y, point.x, point.y);
     }
     this.player.setRotation(this.facing);
@@ -1958,10 +1977,9 @@ export class GameScene extends Phaser.Scene {
     this.player.setVelocity(input.x * speed, input.y * speed);
 
     const pressed = Phaser.Input.Keyboard.JustDown(this.controls.attack);
-    const fuelWeapon = this.selectedWeaponSlot === 2 && this.loadout.rangedWeapon?.weaponStats?.ammoType === "fuel";
-    const trigger = this.fuelTrigger;
+    const trigger = this.attackTrigger;
     const pointerHeld = trigger && trigger.pointer.leftButtonDown() && trigger.pointer.downTime === trigger.downTime;
-    if (pressed || (fuelWeapon && (this.controls.attack.isDown || pointerHeld))) this.performAttack(time);
+    if (pressed || (this.repeatsAttackWhenHeld() && (this.controls.attack.isDown || pointerHeld))) this.performAttack(time);
   }
 
   private startMedicalUse(time: number): void {
@@ -2016,9 +2034,13 @@ export class GameScene extends Phaser.Scene {
   private handlePointerAttack(pointer: Phaser.Input.Pointer): void {
     if (this.lootPanelOpen || this.extractionPanelOpen || this.pauseMenuOpen) return;
     if (!pointer.leftButtonDown()) return;
-    this.fuelTrigger = this.selectedWeaponSlot === 2 && this.loadout.rangedWeapon?.weaponStats?.ammoType === "fuel"
-      ? { pointer, downTime: pointer.downTime } : undefined;
+    this.attackTrigger = this.repeatsAttackWhenHeld() ? { pointer, downTime: pointer.downTime } : undefined;
     this.performAttack(this.time.now);
+  }
+
+  private repeatsAttackWhenHeld(): boolean {
+    return this.selectedWeaponSlot === 2 ? this.loadout.rangedWeapon?.weaponStats?.ammoType === "fuel"
+      : meleeLook(this.loadout.weapon) === "crystal-saw";
   }
 
   private performAttack(time: number): void {
@@ -2038,7 +2060,12 @@ export class GameScene extends Phaser.Scene {
     const weapon = this.loadout.weapon;
     const look = meleeLook(weapon);
     const axe = look === "axe";
+    const saw = look === "crystal-saw";
     this.hunterArtwork?.swing(time, weapon, this.selectedWeaponSlot === 2);
+    if (saw) {
+      this.performSawCut(weaponStats);
+      return;
+    }
     this.game.events.emit("audio:event", axe ? "player.melee.axe" : "player.melee.swing");
 
     const range = 112;
@@ -2068,6 +2095,31 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private performSawCut(stats: WeaponStats): void {
+    const range = stats.range ?? 72;
+    const spread = Phaser.Math.DegToRad(38);
+    showSweep(this, this.player, { radius: range, facing: this.facing, spread }, "crystal-saw");
+    this.game.events.emit("audio:event", "weapon.saw.spin");
+    let target: MobState | undefined;
+    let nearest = Infinity;
+    for (const mob of this.mobs) {
+      if (!this.canDamageMob(mob)) continue;
+      const distance = Phaser.Math.Distance.BetweenPoints(this.player, mob.sprite);
+      if (distance >= nearest || distance > range + (mob.isBoss ? 45 : 16)) continue;
+      const angle = Phaser.Math.Angle.BetweenPoints(this.player, mob.sprite);
+      if (Math.abs(Phaser.Math.Angle.Wrap(angle - this.facing)) > spread || !this.hasLineOfSight(mob.sprite.x, mob.sprite.y)) continue;
+      target = mob;
+      nearest = distance;
+    }
+    if (!target) return;
+    const critical = this.hitWithWeapon(target, this.player, stats, "saw-hit", target.isBoss ? 5 / 6 : 1);
+    this.game.events.emit("audio:event", critical ? "combat.critical" : "weapon.saw.cut");
+  }
+
+  private canDamageMob(mob: MobState): boolean {
+    return !mob.dead && mob.sprite.active && (!mob.isBoss || this.bossEncounterActive);
+  }
+
   private performRangedAttack(time: number): void {
     const weapon = this.loadout.rangedWeapon;
     const stats = weapon?.weaponStats;
@@ -2086,7 +2138,23 @@ export class GameScene extends Phaser.Scene {
     this.loadout = { ...this.loadout, rangedWeapon: { ...weapon, weaponStats: { ...stats, loadedAmmo: loadedAmmo - 1 } } };
     const range = stats.range ?? 720;
     const look = rangedLook(weapon);
-    const visibleMobs = this.mobs.filter((mob) => !mob.dead && mob.sprite.active && (!mob.isBoss || this.bossEncounterActive));
+    const visualMuzzle = this.hunterArtwork?.shoot(time, weapon);
+    if (look === "crystal-staff") {
+      const aimDistance = Math.min(range, this.aimDistance);
+      const aim = { x: this.player.x + Math.cos(this.facing) * aimDistance, y: this.player.y + Math.sin(this.facing) * aimDistance };
+      const origin = visualMuzzle && Phaser.Math.Distance.BetweenPoints(this.player, visualMuzzle) + 12 < aimDistance
+        && this.hasLineOfSight(visualMuzzle.x, visualMuzzle.y) ? visualMuzzle : this.player;
+      const angle = origin === this.player ? this.facing : Phaser.Math.Angle.BetweenPoints(origin, aim);
+      this.flyingCrystals.push({
+        artwork: createFlyingCrystal(this, origin, angle),
+        direction: { x: Math.cos(angle), y: Math.sin(angle) },
+        remaining: range - Phaser.Math.Distance.BetweenPoints(this.player, origin), stats,
+      });
+      this.game.events.emit("audio:event", "weapon.frost.cast");
+      this.emitHudState();
+      return;
+    }
+    const visibleMobs = this.mobs.filter((mob) => this.canDamageMob(mob));
     const targets = visibleMobs
       .map((mob) => ({
         mob,
@@ -2095,7 +2163,6 @@ export class GameScene extends Phaser.Scene {
       }))
       .filter((entry) => entry.distance <= range && entry.angle <= (look === "ember-projector" ? FLAME_SPREAD : Phaser.Math.DegToRad(10))
         && this.hasLineOfSight(entry.mob.sprite.x, entry.mob.sprite.y));
-    const visualMuzzle = this.hunterArtwork?.shoot(time, weapon);
     if (look === "ember-projector") {
       const origin = visualMuzzle && this.hasLineOfSight(visualMuzzle.x, visualMuzzle.y) ? visualMuzzle : this.player;
       const ends = Array.from({ length: 9 }, (_, index) => {
@@ -2105,7 +2172,7 @@ export class GameScene extends Phaser.Scene {
       });
       showFlameCone(this, origin, ends);
       this.game.events.emit("audio:event", "weapon.ember.spray");
-      for (const { mob } of targets) this.hitWithRangedAttack(mob, this.player, stats, "scorch");
+      for (const { mob } of targets) this.hitWithWeapon(mob, this.player, stats, "scorch");
       this.emitHudState();
       return;
     }
@@ -2125,7 +2192,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (target) {
       if (look !== "arc-projector") {
-        const critical = this.hitWithRangedAttack(target.mob, this.player, stats, "hit");
+        const critical = this.hitWithWeapon(target.mob, this.player, stats, "hit");
         this.game.events.emit("audio:event", critical ? "combat.critical" : "combat.ranged.hit");
       }
     } else if (wall) {
@@ -2135,7 +2202,54 @@ export class GameScene extends Phaser.Scene {
     this.emitHudState();
   }
 
-  private hitWithRangedAttack(mob: MobState, origin: WorldPoint, stats: WeaponStats, burst: BurstKind, multiplier = 1): boolean {
+  private updateFlyingCrystals(time: number, delta: number): void {
+    for (let index = this.flyingCrystals.length - 1; index >= 0; index -= 1) {
+      const { artwork, direction, remaining, stats } = this.flyingCrystals[index];
+      const step = Math.min(remaining, CRYSTAL_SPEED * delta / 1000);
+      const end = { x: artwork.x + direction.x * step, y: artwork.y + direction.y * step };
+      const wall = traceTerrain(this.dungeon, TILE_SIZE, artwork, end);
+      let limit = wall ? Phaser.Math.Distance.BetweenPoints(artwork, wall) : step;
+      let target: MobState | undefined;
+      for (const mob of this.mobs) {
+        if (!this.canDamageMob(mob)) continue;
+        const distance = crystalContactDistance(artwork, direction, mob.sprite, (mob.sprite.body?.radius ?? 18) + 5);
+        if (distance > limit || (distance === limit && (wall || target))
+          || traceTerrain(this.dungeon, TILE_SIZE, artwork, mob.sprite)) continue;
+        target = mob;
+        limit = distance;
+      }
+      if (target) {
+        this.hitWithWeapon(target, artwork, stats, "frost-hit");
+        if (!target.dead) this.chillMob(target, time);
+        this.game.events.emit("audio:event", "weapon.frost.impact");
+      } else if (wall) {
+        showImpact(this, wall, artwork.rotation + Math.PI, "frost-hit");
+        this.game.events.emit("audio:event", "weapon.frost.impact");
+      } else if (step < remaining) {
+        artwork.setPosition(end.x, end.y);
+        this.flyingCrystals[index].remaining -= step;
+        continue;
+      }
+      artwork.destroy();
+      this.flyingCrystals.splice(index, 1);
+    }
+  }
+
+  private chillMob(mob: MobState, time: number): void {
+    const previousEnd = mob.chill?.frozenUntil ?? 0;
+    const resistance = mob.isBoss ? "boss" : mob.kind === "brute" ? "elite" : "ordinary";
+    const chill = applyCrystalChill(mob.chill, resistance, time);
+    mob.chill = chill;
+    if (chill.frozenUntil <= previousEnd) return;
+    this.cancelMobWindup(mob);
+    mob.stumble = undefined;
+    mob.sprite.setVelocity(0, 0);
+    mob.nextAttackAt = Math.max(mob.nextAttackAt, chill.frozenUntil + 110);
+    showFreezeBurst(this, mob.sprite, chill.frozenUntil - time);
+    this.showFloatingText(mob.sprite.x, mob.sprite.y - 52, "冻结", "#b8edff");
+  }
+
+  private hitWithWeapon(mob: MobState, origin: WorldPoint, stats: WeaponStats, burst: BurstKind, multiplier = 1): boolean {
     const critical = Math.random() < stats.critChance;
     const direction = Phaser.Math.Angle.Between(origin.x, origin.y, mob.sprite.x, mob.sprite.y);
     showImpact(this, mob.sprite, direction, critical ? "critical" : burst);
@@ -2145,7 +2259,7 @@ export class GameScene extends Phaser.Scene {
 
   private chainArcAttack(first: MobState, candidates: MobState[], stats: WeaponStats): void {
     const struck = new Set<MobState>([first]);
-    this.hitWithRangedAttack(first, this.player, stats, "arc-hit");
+    this.hitWithWeapon(first, this.player, stats, "arc-hit");
     let origin = first.sprite;
     for (let jump = 1; jump <= ARC_CHAIN_LIMIT; jump += 1) {
       const next = candidates
@@ -2156,7 +2270,7 @@ export class GameScene extends Phaser.Scene {
       if (!next) break;
       struck.add(next.mob);
       showArcBolt(this, origin, next.mob.sprite, true);
-      this.hitWithRangedAttack(next.mob, origin, stats, "arc-hit", ARC_CHAIN_DAMAGE_MULTIPLIER ** jump);
+      this.hitWithWeapon(next.mob, origin, stats, "arc-hit", ARC_CHAIN_DAMAGE_MULTIPLIER ** jump);
       origin = next.mob.sprite;
     }
   }
@@ -2333,6 +2447,10 @@ export class GameScene extends Phaser.Scene {
     for (const mob of this.mobs) {
       if (mob.dead || !mob.sprite.active) continue;
       mob.sprite.setDepth(mob.sprite.y);
+      if (mob.chill && time < mob.chill.frozenUntil) {
+        mob.sprite.setVelocity(0, 0);
+        continue;
+      }
       if (this.updateMobStumble(mob, time)) continue;
 
       if (mob.isBoss) {
@@ -2396,7 +2514,8 @@ export class GameScene extends Phaser.Scene {
     const stopDistance = canSeePlayer ? mob.attackRange : 8;
     if (Phaser.Math.Distance.Between(sprite.x, sprite.y, target.x, target.y) > stopDistance) {
       const movementAngle = this.mobMovementAngle(mob, angle);
-      sprite.setVelocity(Math.cos(movementAngle) * mob.speed, Math.sin(movementAngle) * mob.speed);
+      const speed = mob.speed * chilledMovement(mob.chill, time);
+      sprite.setVelocity(Math.cos(movementAngle) * speed, Math.sin(movementAngle) * speed);
       return;
     }
     sprite.setVelocity(0, 0);
@@ -2437,7 +2556,8 @@ export class GameScene extends Phaser.Scene {
     const angle = Phaser.Math.Angle.Between(sprite.x, sprite.y, step.x, step.y);
     const movementAngle = sprite.body?.blocked.none ? angle : this.mobMovementAngle(mob, angle);
     sprite.setRotation(movementAngle);
-    sprite.setVelocity(Math.cos(movementAngle) * mob.speed, Math.sin(movementAngle) * mob.speed);
+    const speed = mob.speed * chilledMovement(mob.chill, this.time.now);
+    sprite.setVelocity(Math.cos(movementAngle) * speed, Math.sin(movementAngle) * speed);
   }
 
   private cancelMobWindup(mob: MobState): void {
@@ -2592,7 +2712,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (distance > 155) {
-      mob.sprite.setVelocity(Math.cos(angle) * mob.speed, Math.sin(angle) * mob.speed);
+      const speed = mob.speed * chilledMovement(mob.chill, time);
+      mob.sprite.setVelocity(Math.cos(angle) * speed, Math.sin(angle) * speed);
     } else {
       mob.sprite.setVelocity(0, 0);
     }
