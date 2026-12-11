@@ -3,6 +3,7 @@ import {
   getAudioCue,
   type AudioCue,
   type AudioEventPayload,
+  type NoiseStep,
   type ToneStep,
 } from "./audioCues";
 
@@ -20,6 +21,7 @@ const AUDIO_SETTINGS_KEY = "ashen-vault.audio";
 export class GameAudio {
   private context?: AudioContext;
   private master?: GainNode;
+  private noiseBuffer?: AudioBuffer;
   private muted = false;
   private volume = 0.42;
   private readonly lastPlayedAt = new Map<string, number>();
@@ -66,6 +68,7 @@ export class GameAudio {
     if (this.context) void this.context.close().catch(() => undefined);
     this.context = undefined;
     this.master = undefined;
+    this.noiseBuffer = undefined;
   }
 
   private readonly unlock = (): void => {
@@ -209,6 +212,34 @@ export class GameAudio {
     if (!this.context || !this.master) return;
     const startedAt = this.context.currentTime;
     audioCue.tones.forEach((tone) => this.playTone(tone, audioCue.gain, startedAt));
+    audioCue.noise?.forEach((noise) => this.playNoise(noise, audioCue.gain, startedAt));
+  }
+
+  private playNoise(noise: NoiseStep, cueGain: number, startedAt: number): void {
+    if (!this.context || !this.master) return;
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = this.context.createBuffer(1, this.context.sampleRate, this.context.sampleRate);
+      const samples = this.noiseBuffer.getChannelData(0);
+      for (let index = 0; index < samples.length; index += 1) samples[index] = Math.random() * 2 - 1;
+    }
+    const source = this.context.createBufferSource();
+    const filter = this.context.createBiquadFilter();
+    const envelope = this.context.createGain();
+    const startsAt = startedAt + (noise.offsetMs ?? 0) / 1000;
+    const duration = noise.durationMs / 1000;
+    const endsAt = startsAt + duration;
+    const peak = Math.max(0.0001, cueGain * (noise.gain ?? 1));
+    source.buffer = this.noiseBuffer;
+    filter.type = noise.filter ?? "bandpass";
+    filter.Q.value = 0.8;
+    filter.frequency.setValueAtTime(noise.frequency, startsAt);
+    filter.frequency.exponentialRampToValueAtTime(noise.endFrequency, endsAt);
+    envelope.gain.setValueAtTime(0.0001, startsAt);
+    envelope.gain.exponentialRampToValueAtTime(peak, startsAt + Math.min(duration * 0.25, 0.009));
+    envelope.gain.exponentialRampToValueAtTime(0.0001, endsAt);
+    source.connect(filter).connect(envelope).connect(this.master);
+    source.onended = () => { source.disconnect(); filter.disconnect(); envelope.disconnect(); };
+    source.start(startsAt, Math.random() * Math.max(0, this.noiseBuffer.duration - duration), duration);
   }
 
   private playTone(tone: ToneStep, cueGain: number, startedAt: number): void {

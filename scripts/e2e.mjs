@@ -1480,6 +1480,9 @@ try {
   await page.goto(`${BASE_URL}/?qa=chest`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
   const wallCombat = await page.evaluate(() => {
+    const sounds = [];
+    const recordSound = (event) => sounds.push(event);
+    window.__ASHEN_GAME__.events.on("audio:event", recordSound);
     const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const start = run.dungeon.startRoom;
     const wallIndex = start.centerY * run.dungeon.width + start.centerX + 1;
@@ -1511,19 +1514,24 @@ try {
     fire(2);
     run.damagePlayer(10, targetX, y);
     const blocked = enemy.hp === hp && run.hp === 100 && run.loadout.rangedWeapon.weaponStats.loadedAmmo === 1;
-    const tracerStopped = run.shotTrailEnd(720).x === wallX;
+    const stoneImpact = run.children.getByName("combat-fx:stone");
+    const tracerStopped = stoneImpact?.x === wallX && sounds.includes("combat.shot.wall")
+      && !sounds.includes("combat.melee.hit") && !sounds.includes("combat.ranged.hit");
     run.dungeon.tiles[wallIndex] = originalTile;
     fire(1);
-    const meleeHit = enemy.hp < hp;
+    const meleeHit = enemy.hp < hp && sounds.includes("combat.melee.hit") && run.children.getByName("combat-fx:hit");
     const afterMelee = enemy.hp;
+    run.loadout.rangedWeapon.weaponStats.critChance = 1;
     fire(2);
-    const rangedHit = enemy.hp === afterMelee - 10;
+    const rangedHit = enemy.hp === afterMelee - 15 && sounds.includes("combat.critical")
+      && Boolean(run.children.getByName("combat-fx:critical"));
+    window.__ASHEN_GAME__.events.off("audio:event", recordSound);
     enemy.patrol.roomId = start.id;
     enemy.patrol.home = { x: targetX, y };
     enemy.attackInterval = 3_000;
     enemy.windup = 750;
     document.querySelector("#game-shell").focus();
-    return { blocked, tracerStopped, meleeHit, rangedHit, targetX, homeY: y };
+    return { blocked, tracerStopped, meleeHit: Boolean(meleeHit), rangedHit, targetX, homeY: y };
   });
   assert(wallCombat.blocked && wallCombat.tracerStopped && wallCombat.meleeHit && wallCombat.rangedHit,
     `Wall and doorway combat regression: ${JSON.stringify(wallCombat)}`);
@@ -1535,14 +1543,26 @@ try {
   }, wallCombat, { timeout: 4_000 });
   // Isolate the attack check from pathfinding and the retained terrain around the fixture.
   await page.evaluate(({ targetX, homeY }) => {
-    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const game = window.__ASHEN_GAME__;
+    const run = game.scene.getScene("GameScene");
     const mob = run.mobs.find((candidate) => candidate.patrol?.home.x === targetX && candidate.patrol?.home.y === homeY);
+    run.loadout.armor = {
+      id: "qa-impact-armor", definitionId: "scout_armor", name: "巡行软甲", width: 2, height: 2,
+      tags: ["armor"], value: 58, corruption: 0,
+      armorStats: { tier: 1, currentDurability: 50, maxDurability: 50, damageReduction: 0.3 },
+    };
+    const recordArmorHit = (event) => {
+      if (event !== "combat.armor.hit") return;
+      window.__qaArmorImpact = Boolean(run.children.getByName("combat-fx:armor"));
+      game.events.off("audio:event", recordArmorHit);
+    };
+    game.events.on("audio:event", recordArmorHit);
     mob.sprite.body.reset(run.player.x + 52, run.player.y);
     mob.nextAttackAt = 0;
   }, wallCombat);
   await page.waitForFunction(() => {
     const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
-    return run.hp < 100 && !run.lootPanelOpen;
+    return run.hp < 100 && !run.lootPanelOpen && window.__qaArmorImpact;
   }, undefined, { timeout: 8_000 });
 
   if (artworkPreviewDirectory) {

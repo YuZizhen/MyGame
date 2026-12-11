@@ -2023,7 +2023,8 @@ export class GameScene extends Phaser.Scene {
     const halfArc = Phaser.Math.DegToRad(54);
     showSweep(this, this.player, { radius: range, facing: this.facing, spread: halfArc });
 
-    let hits = 0;
+    let hit = false;
+    let criticalHit = false;
     for (const mob of this.mobs) {
       if (mob.dead || !mob.sprite.active || (mob.isBoss && !this.bossEncounterActive)) continue;
       const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, mob.sprite.x, mob.sprite.y);
@@ -2035,12 +2036,13 @@ export class GameScene extends Phaser.Scene {
       const baseDamage = mob.isBoss ? weaponStats.damage * (5 / 6) : weaponStats.damage;
       showImpact(this, mob.sprite, targetAngle, critical ? "critical" : "hit");
       this.damageMob(mob, Math.round(baseDamage * (critical ? 1.5 : 1)), critical);
-      hits += 1;
+      hit = true;
+      criticalHit ||= critical;
     }
 
-    if (hits > 0) {
-      this.cameras.main.shake(70, 0.0025);
-      this.game.events.emit("audio:event", "combat.melee.hit");
+    if (hit) {
+      this.cameras.main.shake(criticalHit ? 89 : 70, criticalHit ? 0.0038 : 0.0025);
+      this.game.events.emit("audio:event", criticalHit ? "combat.critical" : "combat.melee.hit");
     }
   }
 
@@ -2069,7 +2071,9 @@ export class GameScene extends Phaser.Scene {
       }))
       .filter((entry) => entry.distance <= range && entry.angle <= Phaser.Math.DegToRad(10) && this.hasLineOfSight(entry.mob.sprite.x, entry.mob.sprite.y))
       .sort((first, second) => first.distance - second.distance)[0];
-    const end = target?.mob.sprite ?? this.shotTrailEnd(range);
+    const maxRange = { x: this.player.x + Math.cos(this.facing) * range, y: this.player.y + Math.sin(this.facing) * range };
+    const wall = target ? undefined : traceTerrain(this.dungeon, TILE_SIZE, this.player, maxRange);
+    const end = target?.mob.sprite ?? wall ?? maxRange;
     const visualMuzzle = this.hunterArtwork?.shoot(time, weapon);
     const muzzle = visualMuzzle && this.hasLineOfSight(visualMuzzle.x, visualMuzzle.y)
       && !traceTerrain(this.dungeon, TILE_SIZE, visualMuzzle, end) ? visualMuzzle : undefined;
@@ -2077,15 +2081,15 @@ export class GameScene extends Phaser.Scene {
     this.game.events.emit("audio:event", "player.ranged.shot");
     if (target) {
       const critical = Math.random() < stats.critChance;
-      showImpact(this, target.mob.sprite, this.facing, critical ? "critical" : "hit");
+      const direction = Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y);
+      showImpact(this, target.mob.sprite, direction, critical ? "critical" : "hit");
+      this.game.events.emit("audio:event", critical ? "combat.critical" : "combat.ranged.hit");
       this.damageMob(target.mob, Math.round(stats.damage * (critical ? 1.5 : 1)), critical);
+    } else if (wall) {
+      showImpact(this, wall, this.facing + Math.PI, "stone");
+      this.game.events.emit("audio:event", "combat.shot.wall");
     }
     this.emitHudState();
-  }
-
-  private shotTrailEnd(range: number): { x: number; y: number } {
-    const end = { x: this.player.x + Math.cos(this.facing) * range, y: this.player.y + Math.sin(this.facing) * range };
-    return traceTerrain(this.dungeon, TILE_SIZE, this.player, end) ?? end;
   }
 
   private hasLineOfSight(targetX: number, targetY: number): boolean {
@@ -2421,10 +2425,12 @@ export class GameScene extends Phaser.Scene {
     }
     if (interruptedSearch) this.searchRequiresRelease = true;
     const equipped = this.loadout.armor;
+    let armorAbsorbed = false;
     if (equipped?.armorStats) {
       const hit = absorbArmorDamage(equipped.armorStats, amount);
       amount = hit.healthDamage;
-      if (hit.absorbed > 0) showImpact(this, this.player,
+      armorAbsorbed = hit.absorbed > 0;
+      if (armorAbsorbed) showImpact(this, this.player,
         Phaser.Math.Angle.Between(sourceX, sourceY, this.player.x, this.player.y), "armor");
       this.loadout = { ...this.loadout, armor: { ...equipped, armorStats: hit.armor } };
       if (hit.absorbed > 0 && hit.armor.currentDurability === 0) this.showLoadoutMessage("护甲损坏 · 可使用甲修");
@@ -2437,7 +2443,7 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(120, () => this.player.clearTint());
     this.cameras.main.shake(130, 0.008);
     this.showFloatingText(this.player.x, this.player.y - 42, `-${amount}`, "#e57266");
-    this.game.events.emit("audio:event", "player.hurt");
+    this.game.events.emit("audio:event", armorAbsorbed ? "combat.armor.hit" : "player.hurt");
 
     if (this.hp <= 0) this.handleDefeat();
   }

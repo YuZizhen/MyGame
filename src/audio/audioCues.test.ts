@@ -25,6 +25,10 @@ const EMITTED_AUDIO_EVENTS = [
   "weapon.reload.start",
   "weapon.reload.complete",
   "combat.melee.hit",
+  "combat.critical",
+  "combat.armor.hit",
+  "combat.ranged.hit",
+  "combat.shot.wall",
   "combat.enemy.kill",
   "player.hurt",
   "player.heal",
@@ -50,6 +54,13 @@ describe("audio cue registry", () => {
         expect(tone.durationMs).toBeGreaterThan(0);
         expect(tone.offsetMs ?? 0).toBeGreaterThanOrEqual(0);
         expect(tone.endFrequency ?? tone.frequency).toBeGreaterThan(0);
+      }
+      for (const noise of audioCue.noise ?? []) {
+        expect(noise.frequency).toBeGreaterThan(0);
+        expect(noise.endFrequency).toBeGreaterThan(0);
+        expect(noise.durationMs).toBeGreaterThan(0);
+        expect(noise.durationMs).toBeLessThanOrEqual(1_000);
+        expect(noise.offsetMs ?? 0).toBeGreaterThanOrEqual(0);
       }
     }
   });
