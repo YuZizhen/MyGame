@@ -1,51 +1,63 @@
 import Phaser from "phaser";
+import type { MeleeLook, RangedLook } from "./WeaponAppearance";
 
 type Point = { x: number; y: number };
 type Arc = { radius: number; facing: number; spread: number };
-type BurstKind = "hit" | "critical" | "armor" | "boss" | "stone";
+type BurstKind = "hit" | "axe-hit" | "critical" | "armor" | "boss" | "stone";
 
 const BURSTS = {
   hit: { color: 0xf7a044, core: 0xffe9ae, count: 10, reach: 42, duration: 220 },
+  "axe-hit": { color: 0xf9823a, core: 0xffd69b, count: 14, reach: 61, duration: 290 },
   critical: { color: 0xff7637, core: 0xfff2b8, count: 17, reach: 75, duration: 310 },
   armor: { color: 0x64c9f0, core: 0xe1faff, count: 12, reach: 53, duration: 260 },
   boss: { color: 0xff8548, core: 0xffdda0, count: 16, reach: 80, duration: 325 },
   stone: { color: 0xb08057, core: 0xf1d4a4, count: 8, reach: 33, duration: 215 },
 } as const;
 
+const SWEEPS = {
+  blade: { name: "sweep", color: 0x83cadd, edge: 0xe7faff, duration: 156, glow: 12, width: 15, edgeWidth: 2, speed: 1.9 },
+  axe: { name: "axe-sweep", color: 0xf58b3b, edge: 0xffdda6, duration: 285, glow: 24, width: 34, edgeWidth: 4, speed: 1.4 },
+  boss: { name: "boss-sweep", color: 0xff5e35, edge: 0xffedc7, duration: 295, glow: 24, width: 32, edgeWidth: 4, speed: 1.55 },
+} as const;
+
+const SHOTS = {
+  pistol: { name: "shot", color: 0xffbd6b, core: 0xffebc5, tip: 22, flare: 11, halo: 15, duration: 85, tracer: 2 },
+  rifle: { name: "rifle-shot", color: 0xf98431, core: 0xffe5a2, tip: 43, flare: 17, halo: 23, duration: 123, tracer: 3 },
+} as const;
+
 function transient(scene: Phaser.Scene, name: string, origin: Point): Phaser.GameObjects.Graphics {
   return scene.add.graphics().setPosition(origin.x, origin.y).setDepth(4990).setName(`combat-fx:${name}`);
 }
 
-export function showSweep(scene: Phaser.Scene, origin: Point, arc: Arc, boss = false): void {
-  const stroke = transient(scene, boss ? "boss-sweep" : "sweep", origin);
-  const color = boss ? 0xff5e35 : 0xf7a242;
-  const duration = boss ? 295 : 210;
+export function showSweep(scene: Phaser.Scene, origin: Point, arc: Arc, look: MeleeLook | "boss" = "blade"): void {
+  const style = SWEEPS[look];
+  const stroke = transient(scene, style.name, origin);
   const start = arc.facing - arc.spread;
   const end = arc.facing + arc.spread;
   const progress = { value: 0 };
   const paint = () => {
     const t = progress.value;
-    const front = Phaser.Math.Linear(start + arc.spread * 0.62, end, Math.min(1, t * 1.55));
+    const front = Phaser.Math.Linear(start + arc.spread * 0.62, end, Math.min(1, t * style.speed));
     const rear = Phaser.Math.Linear(start, end, Math.max(0, (t - 0.38) / 0.62) * 0.88);
     const fade = 1 - t;
     const radius = arc.radius - 5 + t * 4;
     stroke.clear();
-    stroke.lineStyle(boss ? 24 : 18, color, 0.15 * fade);
+    stroke.lineStyle(style.glow, style.color, 0.15 * fade);
     stroke.beginPath().arc(0, 0, radius - 2, rear, front, false).strokePath();
-    stroke.fillStyle(color, 0.72 * fade).beginPath().arc(0, 0, radius, rear, front, false);
+    stroke.fillStyle(style.color, 0.72 * fade).beginPath().arc(0, 0, radius, rear, front, false);
     for (let step = 12; step >= 0; step -= 1) {
       const along = step / 12;
       const angle = Phaser.Math.Linear(rear, front, along);
-      const inner = radius - (boss ? 32 : 24) * Math.sin(along * Math.PI) * (0.5 + along * 0.5);
+      const inner = radius - style.width * Math.sin(along * Math.PI) * (0.5 + along * 0.5);
       stroke.lineTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
     }
     stroke.closePath().fillPath();
-    stroke.lineStyle(boss ? 4 : 3, 0xffedc7, fade);
+    stroke.lineStyle(style.edgeWidth, style.edge, fade);
     stroke.beginPath().arc(0, 0, radius, rear + (front - rear) * 0.16, front, false).strokePath();
     for (let spark = 0; spark < 5; spark += 1) {
       const angle = Phaser.Math.Linear(rear, front, (spark + 1) / 6);
       const distance = radius + 5 + (12 + (spark * 7) % 13) * t;
-      stroke.lineStyle(2, color, fade * 0.8).lineBetween(
+      stroke.lineStyle(2, style.color, fade * 0.8).lineBetween(
         Math.cos(angle - 0.08) * distance, Math.sin(angle - 0.08) * distance,
         Math.cos(angle) * distance, Math.sin(angle) * distance,
       );
@@ -53,7 +65,7 @@ export function showSweep(scene: Phaser.Scene, origin: Point, arc: Arc, boss = f
   };
   paint();
   scene.tweens.add({
-    targets: progress, value: 1, duration, ease: "Cubic.easeOut",
+    targets: progress, value: 1, duration: style.duration, ease: "Cubic.easeOut",
     onUpdate: paint, onComplete: () => stroke.destroy(),
   });
 }
@@ -62,6 +74,7 @@ export function showImpact(scene: Phaser.Scene, origin: Point, direction: number
   const burst = transient(scene, kind, origin);
   const { color, core, count, reach, duration } = BURSTS[kind];
   const radial = kind === "critical" || kind === "boss";
+  const heavy = kind === "axe-hit";
   const sparks = Array.from({ length: count }, (_, index) => {
     const angle = direction + (index / count - 0.5) * (radial ? Math.PI * 2 : 2.45);
     return { x: Math.cos(angle), y: Math.sin(angle), speed: reach * (0.55 + (index * 23 % 11) / 20) };
@@ -74,11 +87,12 @@ export function showImpact(scene: Phaser.Scene, origin: Point, direction: number
     const flash = fade ** 3;
     burst.fillStyle(color, 0.24 * flash).fillCircle(0, 0, reach * 0.51);
     burst.fillStyle(core, 0.91 * flash).fillCircle(0, 0, radial ? 12 : 7);
-    if (radial || kind === "armor") {
+    if (radial || heavy || kind === "armor") {
       const radius = 7 + reach * t * 0.62;
       burst.lineStyle(7, color, 0.18 * fade).strokeCircle(0, 0, radius);
       burst.lineStyle(2, core, 0.86 * fade).strokeCircle(0, 0, radius);
       if (radial) burst.lineStyle(2, color, 0.55 * fade).strokeCircle(0, 0, radius * 0.68);
+      if (heavy) burst.fillStyle(color, 0.20 * fade).fillEllipse(0, 6, radius * 2.5, radius * 0.85);
     }
     for (const spark of sparks) {
       const distance = 5 + spark.speed * t;
@@ -94,8 +108,9 @@ export function showImpact(scene: Phaser.Scene, origin: Point, direction: number
   });
 }
 
-export function showShot(scene: Phaser.Scene, origin: Point, end: Point, facing: number, weaponMuzzle?: Point): void {
-  const shot = transient(scene, "shot", origin);
+export function showShot(scene: Phaser.Scene, origin: Point, end: Point, facing: number, look: RangedLook, weaponMuzzle?: Point): void {
+  const style = SHOTS[look];
+  const shot = transient(scene, style.name, origin);
   const dx = end.x - origin.x;
   const dy = end.y - origin.y;
   const distance = Math.hypot(dx, dy);
@@ -104,17 +119,23 @@ export function showShot(scene: Phaser.Scene, origin: Point, end: Point, facing:
     && Math.hypot(weaponMuzzle.x - origin.x, weaponMuzzle.y - origin.y) < distance;
   const startX = useWeaponMuzzle ? weaponMuzzle.x - origin.x : Math.cos(facing) * muzzle;
   const startY = useWeaponMuzzle ? weaponMuzzle.y - origin.y : Math.sin(facing) * muzzle;
-  shot.lineStyle(8, 0xdf6d2e, 0.26).lineBetween(startX, startY, dx, dy);
-  shot.lineStyle(2, 0xffdda0, 0.87).lineBetween(startX, startY, dx, dy);
-  shot.fillStyle(0xff9138, 0.29).fillCircle(startX, startY, 22);
+  shot.lineStyle(style.tracer * 3, style.color, 0.26).lineBetween(startX, startY, dx, dy);
+  shot.lineStyle(style.tracer, style.core, 0.87).lineBetween(startX, startY, dx, dy);
+  shot.fillStyle(style.color, 0.29).fillCircle(startX, startY, style.halo);
   const muzzlePoints = Array.from({ length: 10 }, (_, index) => {
     const angle = facing + index * Math.PI / 5;
-    const radius = index === 0 ? 29 : index % 2 === 0 ? 13 : 4;
+    const radius = index === 0 ? style.tip : index % 2 === 0 ? style.flare : 4;
     return { x: startX + Math.cos(angle) * radius, y: startY + Math.sin(angle) * radius };
   });
-  shot.fillStyle(0xff9b43, 0.9).fillPoints(muzzlePoints, true);
-  shot.fillStyle(0xfff0bd, 0.96).fillCircle(startX, startY, 6);
-  scene.tweens.add({ targets: shot, alpha: 0, duration: 115, onComplete: () => shot.destroy() });
+  shot.fillStyle(style.color, 0.9).fillPoints(muzzlePoints, true);
+  shot.fillStyle(style.core, 0.96).fillCircle(startX, startY, style.tracer * 2.5);
+  scene.tweens.add({ targets: shot, alpha: 0, duration: style.duration, onComplete: () => shot.destroy() });
+  if (look === "rifle") {
+    const smoke = scene.add.ellipse(origin.x + startX, origin.y + startY, 22, 12, 0xa4927a, 0.28)
+      .setDepth(4989).setRotation(facing).setName("combat-fx:rifle-smoke");
+    scene.tweens.add({ targets: smoke, x: smoke.x + Math.cos(facing) * 15, y: smoke.y + Math.sin(facing) * 15,
+      scaleX: 1.9, scaleY: 1.65, alpha: 0, duration: 340, onComplete: () => smoke.destroy() });
+  }
 }
 
 export function showBossShockwave(scene: Phaser.Scene, origin: Point, radius: number): void {

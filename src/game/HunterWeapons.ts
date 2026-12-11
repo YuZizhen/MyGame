@@ -1,6 +1,7 @@
 import Phaser from "phaser";
-import { isRangedWeapon, type ItemInstance } from "../domain/loadout";
+import type { ItemInstance } from "../domain/loadout";
 import { weaponArtworkKey } from "./InventoryArtwork";
+import { meleeLook, weaponLook, type MeleeLook } from "./WeaponAppearance";
 
 export const HUNTER_ARMS = [
   {
@@ -28,16 +29,14 @@ const WEAPON_ART = {
   rifle: { size: 65, grip: [0.32, 0.66], angle: 0.63, muzzle: [0.98, 0.051], support: [0.57, 0.45] },
 } as const;
 
-type WeaponLook = keyof typeof WEAPON_ART;
 type Point = { x: number; y: number };
 type Arm = { image: Phaser.GameObjects.Image; joint: Point; hand: Point };
 type BodyPose = Point & { width: number; height: number; rotation: number; depth: number; alpha: number; tint: number; visible: boolean };
 
-function appearance(item: ItemInstance | undefined): WeaponLook {
-  if (item?.icon === "axe" || item?.definitionId === "breach_axe") return "axe";
-  if (isRangedWeapon(item)) return item?.icon === "rifle" || item?.weaponStats?.ammoType === "rifle" ? "rifle" : "pistol";
-  return "blade";
-}
+const SWING = {
+  blade: { duration: 190, followThrough: 0.27, start: -0.52, end: 1.20 },
+  axe: { duration: 330, followThrough: 0.41, start: -0.94, end: 1.55 },
+} as const;
 
 export function attachHunterWeapons(scene: Phaser.Scene) {
   const [support, primary] = HUNTER_ARMS.map(({ key }): Arm => {
@@ -46,7 +45,7 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
     return { image: image.setOrigin(joint.x, joint.y), joint, hand };
   });
   const weapon = scene.add.image(0, 0, weaponArtworkKey("blade")).setName("player-held-weapon");
-  let swing: { startedAt: number; override?: WeaponLook } | undefined;
+  let swing: { startedAt: number; look: MeleeLook; temporary: boolean } | undefined;
   let shotAt = -Infinity;
   let muzzle: Point | undefined;
 
@@ -58,28 +57,41 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
       muzzle = undefined;
       return;
     }
-    const elapsed = swing ? (time - swing.startedAt) / 275 : 1;
+    const motion = swing ? SWING[swing.look] : undefined;
+    const elapsed = swing && motion ? Math.max(0, (time - swing.startedAt) / motion.duration) : 1;
     if (elapsed >= 1) swing = undefined;
-    const look = swing?.override ?? appearance(item);
+    const look = swing?.temporary ? swing.look : weaponLook(item);
     const art = WEAPON_ART[look];
     const key = weaponArtworkKey(look);
     const ranged = "muzzle" in art;
-    const recoil = ranged ? Math.max(0, 1 - (time - shotAt) / 130) : 0;
+    const rifle = look === "rifle";
+    const recoil = ranged ? Math.max(0, 1 - (time - shotAt) / (rifle ? 154 : 100)) ** 2 : 0;
     const reloadTilt = ranged ? reload * 0.58 : 0;
-    const swingArc = !ranged && swing ? Math.sin(Math.PI * elapsed) * 1.15 - Math.max(0, 1 - 4 * elapsed) * 0.55 : 0;
-    const armAngle = ranged ? -0.60 + reloadTilt + recoil * 0.18 : -0.18 + stride * 0.12 + swingArc * 0.58;
+    let swingArc = 0;
+    if (!ranged && swing && motion) {
+      swingArc = elapsed <= motion.followThrough
+        ? Phaser.Math.Linear(motion.start, motion.end, Phaser.Math.Easing.Cubic.Out(elapsed / motion.followThrough))
+        : motion.end * ((1 - elapsed) / (1 - motion.followThrough)) ** 2;
+    }
+    const armAngle = ranged ? -0.60 + reloadTilt + recoil * (rifle ? 0.11 : 0.22) : -0.18 + stride * 0.12 + swingArc * 0.58;
     const transformed = (x: number, y: number): Point => ({
       x: pose.x + x * Math.cos(pose.rotation) - y * Math.sin(pose.rotation),
       y: pose.y + x * Math.sin(pose.rotation) + y * Math.cos(pose.rotation),
     });
     const shoulder = (arm: Arm) => transformed((arm.joint.x - 0.5) * pose.width, (arm.joint.y - 0.5) * pose.height);
-    const held = placeArm(primary, pose, shoulder(primary), pose.rotation + armAngle, 1, pose.depth + 0.2);
+    const firingShoulder = shoulder(primary);
+    if (ranged) {
+      const kick = recoil * (rifle ? 8 : 3);
+      firingShoulder.x -= Math.cos(pose.rotation) * kick;
+      firingShoulder.y -= Math.sin(pose.rotation) * kick;
+    }
+    const held = placeArm(primary, pose, firingShoulder, pose.rotation + armAngle, 1, pose.depth + 0.2);
 
     if (weapon.texture.key !== key) weapon.setTexture(key);
     weapon.setOrigin(...art.grip)
       .setScale(art.size * pose.width / 82 / Math.max(weapon.width, weapon.height))
       .setPosition(held.x, held.y)
-      .setRotation(pose.rotation + art.angle + (ranged ? reloadTilt - recoil * 0.22 : swingArc))
+      .setRotation(pose.rotation + art.angle + (ranged ? reloadTilt - recoil * (rifle ? 0.13 : 0.29) : swingArc))
       .setVisible(scene.textures.exists(key))
       .setAlpha(pose.alpha);
     if (weapon.depth !== pose.depth + 0.1) weapon.setDepth(pose.depth + 0.1);
@@ -106,11 +118,11 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
   return {
     render,
     swing(time: number, meleeWeapon: ItemInstance | undefined, temporary: boolean) {
-      swing = { startedAt: time, override: temporary ? appearance(meleeWeapon) : undefined };
+      swing = { startedAt: time, look: meleeLook(meleeWeapon), temporary };
     },
     shoot(time: number, item: ItemInstance): Point | undefined {
       shotAt = time;
-      return weapon.texture.key === weaponArtworkKey(appearance(item)) ? muzzle : undefined;
+      return weapon.texture.key === weaponArtworkKey(weaponLook(item)) ? muzzle : undefined;
     },
     destroy() {
       support.image.destroy();

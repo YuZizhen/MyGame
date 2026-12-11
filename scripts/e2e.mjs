@@ -1519,21 +1519,32 @@ try {
       && !sounds.includes("combat.melee.hit") && !sounds.includes("combat.ranged.hit");
     run.dungeon.tiles[wallIndex] = originalTile;
     fire(1);
-    const meleeHit = enemy.hp < hp && sounds.includes("combat.melee.hit") && run.children.getByName("combat-fx:hit");
+    const meleeHit = enemy.hp < hp && sounds.includes("combat.melee.hit")
+      && run.children.getByName("combat-fx:sweep") && run.children.getByName("combat-fx:hit");
     const afterMelee = enemy.hp;
-    run.loadout.rangedWeapon.weaponStats.critChance = 1;
+    const pistol = run.loadout.rangedWeapon;
+    run.loadout.rangedWeapon = { ...pistol, icon: "rifle", weaponStats: { ...pistol.weaponStats, ammoType: "rifle", critChance: 1 } };
     fire(2);
     const rangedHit = enemy.hp === afterMelee - 15 && sounds.includes("combat.critical")
+      && sounds.includes("player.ranged.rifle") && Boolean(run.children.getByName("combat-fx:rifle-shot"))
+      && Boolean(run.children.getByName("combat-fx:rifle-smoke"))
       && Boolean(run.children.getByName("combat-fx:critical"));
+    const sword = run.loadout.weapon;
+    run.loadout.weapon = { ...sword, definitionId: "breach_axe", weaponStats: { ...sword.weaponStats, damage: 1 } };
+    const beforeAxe = enemy.hp;
+    fire(1);
+    const axeHit = enemy.hp === beforeAxe - 1 && sounds.includes("player.melee.axe") && sounds.includes("combat.melee.axe-hit")
+      && Boolean(run.children.getByName("combat-fx:axe-sweep")) && Boolean(run.children.getByName("combat-fx:axe-hit"));
+    run.loadout.weapon = sword;
     window.__ASHEN_GAME__.events.off("audio:event", recordSound);
     enemy.patrol.roomId = start.id;
     enemy.patrol.home = { x: targetX, y };
     enemy.attackInterval = 3_000;
     enemy.windup = 750;
     document.querySelector("#game-shell").focus();
-    return { blocked, tracerStopped, meleeHit: Boolean(meleeHit), rangedHit, targetX, homeY: y };
+    return { blocked, tracerStopped, meleeHit: Boolean(meleeHit), rangedHit, axeHit, targetX, homeY: y };
   });
-  assert(wallCombat.blocked && wallCombat.tracerStopped && wallCombat.meleeHit && wallCombat.rangedHit,
+  assert(wallCombat.blocked && wallCombat.tracerStopped && wallCombat.meleeHit && wallCombat.rangedHit && wallCombat.axeHit,
     `Wall and doorway combat regression: ${JSON.stringify(wallCombat)}`);
   await page.keyboard.press("Tab");
   await page.waitForFunction(({ targetX, homeY }) => {

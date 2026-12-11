@@ -69,20 +69,31 @@ export const AUDIO_CUES = {
     { frequency: 105, durationMs: 52, waveform: "triangle", endFrequency: 46 },
     { frequency: 330, durationMs: 22, waveform: "triangle", endFrequency: 120, gain: 0.25 }),
   "player.dodge": cue(120, 0.16, { frequency: 240, durationMs: 120, waveform: "sawtooth", endFrequency: 90 }),
-  "player.melee.swing": impact(90, 0.23, [
-    { frequency: 2400, endFrequency: 680, durationMs: 154 },
-    { frequency: 900, endFrequency: 270, durationMs: 115, offsetMs: 24, gain: 0.6 },
-  ], { frequency: 256, endFrequency: 118, durationMs: 106, waveform: "triangle", gain: 0.23 }),
-  "player.ranged.shot": impact(55, 0.31, [
-    { frequency: 6400, endFrequency: 880, durationMs: 85, filter: "lowpass" },
-    { frequency: 1100, endFrequency: 350, durationMs: 143, offsetMs: 24, gain: 0.36 },
-  ], { frequency: 136, endFrequency: 50, durationMs: 95, waveform: "triangle" }),
+  "player.melee.swing": impact(90, 0.22, [
+    { frequency: 4300, endFrequency: 1250, durationMs: 91 },
+  ], { frequency: 1035, endFrequency: 515, durationMs: 62, gain: 0.21 }),
+  "player.melee.axe": impact(90, 0.29, [
+    { frequency: 1150, endFrequency: 330, durationMs: 186 },
+    { frequency: 650, endFrequency: 190, durationMs: 120, offsetMs: 26, gain: 0.68 },
+  ], { frequency: 182, endFrequency: 76, durationMs: 168, waveform: "triangle", gain: 0.37 }),
+  "player.ranged.shot": impact(55, 0.29, [
+    { frequency: 6900, endFrequency: 1750, durationMs: 64, filter: "lowpass" },
+  ], { frequency: 224, endFrequency: 89, durationMs: 64, waveform: "triangle", gain: 0.78 }),
+  "player.ranged.rifle": impact(55, 0.34, [
+    { frequency: 6100, endFrequency: 690, durationMs: 114, filter: "lowpass" },
+    { frequency: 950, endFrequency: 220, durationMs: 168, offsetMs: 34, gain: 0.53 },
+  ], { frequency: 137, endFrequency: 46, durationMs: 149, waveform: "triangle" },
+  { frequency: 730, endFrequency: 240, durationMs: 46, offsetMs: 56, gain: 0.20 }),
   "weapon.empty": cue(180, 0.14, { frequency: 520, durationMs: 45, waveform: "square", endFrequency: 350 }),
   "weapon.reload.start": cue(120, 0.12, { frequency: 260, durationMs: 65, waveform: "triangle", endFrequency: 190 }),
   "weapon.reload.complete": cue(120, 0.15, { frequency: 310, durationMs: 65, waveform: "square", endFrequency: 440 }),
   "combat.melee.hit": impact(65, 0.30, [
-    { frequency: 1600, endFrequency: 350, durationMs: 98, filter: "lowpass" },
-  ], { frequency: 124, endFrequency: 44, durationMs: 122, waveform: "triangle" }),
+    { frequency: 2350, endFrequency: 560, durationMs: 75 },
+  ], { frequency: 165, endFrequency: 66, durationMs: 89, waveform: "triangle" }),
+  "combat.melee.axe-hit": impact(65, 0.34, [
+    { frequency: 1350, endFrequency: 235, durationMs: 134, filter: "lowpass" },
+  ], { frequency: 111, endFrequency: 39, durationMs: 181, waveform: "triangle" },
+  { frequency: 310, endFrequency: 118, durationMs: 76, offsetMs: 22, gain: 0.43, waveform: "triangle" }),
   "combat.critical": impact(95, 0.33, [
     { frequency: 4200, endFrequency: 570, durationMs: 100, gain: 0.8, filter: "lowpass" },
   ], { frequency: 148, endFrequency: 49, durationMs: 158, waveform: "triangle" },

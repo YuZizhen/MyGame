@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { showBossShockwave, showImpact, showShot, showSweep } from "./CombatEffects";
+import { meleeLook, rangedLook } from "./WeaponAppearance";
 import { corruptionEffects, itemCorruption } from "./Corruption";
 import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
@@ -2016,12 +2017,15 @@ export class GameScene extends Phaser.Scene {
   private performMeleeAttack(time: number, weaponStats: WeaponStats): void {
     if (this.reloadAction || time < this.attackReadyAt || time < this.controlLockedUntil) return;
     this.attackReadyAt = time + weaponStats.attackIntervalMs;
-    this.hunterArtwork?.swing(time, this.loadout.weapon, this.selectedWeaponSlot === 2);
-    this.game.events.emit("audio:event", "player.melee.swing");
+    const weapon = this.loadout.weapon;
+    const look = meleeLook(weapon);
+    const axe = look === "axe";
+    this.hunterArtwork?.swing(time, weapon, this.selectedWeaponSlot === 2);
+    this.game.events.emit("audio:event", axe ? "player.melee.axe" : "player.melee.swing");
 
     const range = 112;
     const halfArc = Phaser.Math.DegToRad(54);
-    showSweep(this, this.player, { radius: range, facing: this.facing, spread: halfArc });
+    showSweep(this, this.player, { radius: range, facing: this.facing, spread: halfArc }, look);
 
     let hit = false;
     let criticalHit = false;
@@ -2034,15 +2038,15 @@ export class GameScene extends Phaser.Scene {
       if (difference > halfArc || !this.hasLineOfSight(mob.sprite.x, mob.sprite.y)) continue;
       const critical = Math.random() < weaponStats.critChance;
       const baseDamage = mob.isBoss ? weaponStats.damage * (5 / 6) : weaponStats.damage;
-      showImpact(this, mob.sprite, targetAngle, critical ? "critical" : "hit");
+      showImpact(this, mob.sprite, targetAngle, critical ? "critical" : axe ? "axe-hit" : "hit");
       this.damageMob(mob, Math.round(baseDamage * (critical ? 1.5 : 1)), critical);
       hit = true;
       criticalHit ||= critical;
     }
 
     if (hit) {
-      this.cameras.main.shake(criticalHit ? 89 : 70, criticalHit ? 0.0038 : 0.0025);
-      this.game.events.emit("audio:event", criticalHit ? "combat.critical" : "combat.melee.hit");
+      this.cameras.main.shake(axe ? 110 : criticalHit ? 89 : 57, axe ? 0.0047 : criticalHit ? 0.0038 : 0.0018);
+      this.game.events.emit("audio:event", criticalHit ? "combat.critical" : axe ? "combat.melee.axe-hit" : "combat.melee.hit");
     }
   }
 
@@ -2077,8 +2081,9 @@ export class GameScene extends Phaser.Scene {
     const visualMuzzle = this.hunterArtwork?.shoot(time, weapon);
     const muzzle = visualMuzzle && this.hasLineOfSight(visualMuzzle.x, visualMuzzle.y)
       && !traceTerrain(this.dungeon, TILE_SIZE, visualMuzzle, end) ? visualMuzzle : undefined;
-    showShot(this, this.player, end, Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y), muzzle);
-    this.game.events.emit("audio:event", "player.ranged.shot");
+    const look = rangedLook(weapon);
+    showShot(this, this.player, end, Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y), look, muzzle);
+    this.game.events.emit("audio:event", look === "rifle" ? "player.ranged.rifle" : "player.ranged.shot");
     if (target) {
       const critical = Math.random() < stats.critChance;
       const direction = Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y);
@@ -2515,7 +2520,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: warning, alpha: 0.8, duration: windup, onComplete: () => warning.destroy() });
     this.time.delayedCall(windup, () => {
       if (!this.bossEncounterActive || mob.dead) return;
-      showSweep(this, mob.sprite, { radius: 190, facing, spread: 1.35 }, true);
+      showSweep(this, mob.sprite, { radius: 190, facing, spread: 1.35 }, "boss");
       const distance = Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       const playerAngle = Phaser.Math.Angle.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       if (distance <= 195 && Math.abs(Phaser.Math.Angle.Wrap(playerAngle - facing)) <= 1.35) {
