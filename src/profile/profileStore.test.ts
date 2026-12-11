@@ -517,4 +517,18 @@ describe("deployment transactions", () => {
     expect(commitPreparedToggle(storage, oversized.id, { fitForDeployment: true })).toEqual({ ok: false, error: "invalid_selection" });
     expect(loadProfile(storage).profile.preparedItemIds).toEqual([rifle.id]);
   });
+
+  it.each([["ember_projector", "ember_fuel", "fuel"], ["arc_projector", "arc_cell", "arc"]] as const)(
+    "purchases, saves, and deploys %s with its own ammo", (weaponSku, ammoSku, ammoType) => {
+      const storage = new MemoryStorage();
+      expect(commitMarketPurchase(storage, weaponSku, "weapon").ok).toBe(true);
+      expect(commitMarketPurchase(storage, ammoSku, "ammo").ok).toBe(true);
+      const { warehouse } = loadProfile(storage).profile;
+      expect(warehouse.find((item) => item.definitionId === weaponSku)?.weaponStats?.ammoType).toBe(ammoType);
+      expect(warehouse.find((item) => item.definitionId === ammoSku)?.ammoType).toBe(ammoType);
+      for (const item of warehouse) expect(commitPreparedToggle(storage, item.id, { fitForDeployment: true }).ok).toBe(true);
+      expect(commitRunStart(storage, "relic-run", 10).ok).toBe(true);
+      expect(loadProfile(storage).profile.activeRun?.deployedItems).toEqual(warehouse);
+    },
+  );
 });

@@ -85,6 +85,14 @@ export const AUDIO_CUES = {
   ], { frequency: 137, endFrequency: 46, durationMs: 149, waveform: "triangle" },
   { frequency: 730, endFrequency: 240, durationMs: 46, offsetMs: 56, gain: 0.20 }),
   "weapon.empty": cue(180, 0.14, { frequency: 520, durationMs: 45, waveform: "square", endFrequency: 350 }),
+  "weapon.ember.spray": impact(110, 0.27, [
+    { frequency: 930, endFrequency: 385, durationMs: 190, filter: "lowpass" },
+    { frequency: 2050, endFrequency: 880, durationMs: 128, offsetMs: 18, gain: 0.45 },
+  ], { frequency: 112, endFrequency: 57, durationMs: 145, waveform: "triangle", gain: 0.65 }),
+  "weapon.arc.discharge": impact(95, 0.28, [
+    { frequency: 5100, endFrequency: 530, durationMs: 120 },
+    { frequency: 1800, endFrequency: 940, durationMs: 64, offsetMs: 71, gain: 0.53 },
+  ], { frequency: 1180, endFrequency: 240, durationMs: 143, waveform: "sawtooth", gain: 0.58 }),
   "weapon.reload.start": cue(120, 0.12, { frequency: 260, durationMs: 65, waveform: "triangle", endFrequency: 190 }),
   "weapon.reload.complete": cue(120, 0.15, { frequency: 310, durationMs: 65, waveform: "square", endFrequency: 440 }),
   "combat.melee.hit": impact(65, 0.30, [

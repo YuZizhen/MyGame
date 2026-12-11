@@ -3,7 +3,7 @@ import type { MeleeLook, RangedLook } from "./WeaponAppearance";
 
 type Point = { x: number; y: number };
 type Arc = { radius: number; facing: number; spread: number };
-type BurstKind = "hit" | "axe-hit" | "critical" | "armor" | "boss" | "stone";
+export type BurstKind = "hit" | "axe-hit" | "critical" | "armor" | "boss" | "stone" | "scorch" | "arc-hit";
 
 const BURSTS = {
   hit: { color: 0xf7a044, core: 0xffe9ae, count: 10, reach: 42, duration: 220 },
@@ -12,6 +12,8 @@ const BURSTS = {
   armor: { color: 0x64c9f0, core: 0xe1faff, count: 12, reach: 53, duration: 260 },
   boss: { color: 0xff8548, core: 0xffdda0, count: 16, reach: 80, duration: 325 },
   stone: { color: 0xb08057, core: 0xf1d4a4, count: 8, reach: 33, duration: 215 },
+  scorch: { color: 0xf97026, core: 0xffe080, count: 6, reach: 30, duration: 178 },
+  "arc-hit": { color: 0x9b91ff, core: 0xc8fbff, count: 10, reach: 48, duration: 234 },
 } as const;
 
 const SWEEPS = {
@@ -108,7 +110,7 @@ export function showImpact(scene: Phaser.Scene, origin: Point, direction: number
   });
 }
 
-export function showShot(scene: Phaser.Scene, origin: Point, end: Point, facing: number, look: RangedLook, weaponMuzzle?: Point): void {
+export function showShot(scene: Phaser.Scene, origin: Point, end: Point, facing: number, look: keyof typeof SHOTS & RangedLook, weaponMuzzle?: Point): void {
   const style = SHOTS[look];
   const shot = transient(scene, style.name, origin);
   const dx = end.x - origin.x;
@@ -136,6 +138,50 @@ export function showShot(scene: Phaser.Scene, origin: Point, end: Point, facing:
     scene.tweens.add({ targets: smoke, x: smoke.x + Math.cos(facing) * 15, y: smoke.y + Math.sin(facing) * 15,
       scaleX: 1.9, scaleY: 1.65, alpha: 0, duration: 340, onComplete: () => smoke.destroy() });
   }
+}
+
+export function showFlameCone(scene: Phaser.Scene, origin: Point, ends: readonly Point[]): void {
+  const flames = transient(scene, "ember-cone", origin);
+  const progress = { value: 0 };
+  const paint = () => {
+    const t = progress.value;
+    const fade = 1 - t;
+    flames.clear();
+    const rays = ends.map((end, index) => {
+      const flicker = 0.69 + Math.sin(index * 2.7 + t * 10) * 0.14 + 0.16 * t;
+      return { x: (end.x - origin.x) * flicker, y: (end.y - origin.y) * flicker };
+    });
+    flames.fillStyle(0xe4471a, 0.36 * fade).fillPoints([{ x: 0, y: 0 }, ...rays], true);
+    for (const [index, ray] of rays.entries()) {
+      const head = 0.72 + 0.25 * t;
+      const trail = 0.10 + 0.47 * t;
+      flames.lineStyle(16 - index % 3 * 3, 0xf76524, 0.48 * fade)
+        .lineBetween(ray.x * trail, ray.y * trail, ray.x * head, ray.y * head);
+      flames.lineStyle(6 - index % 3, 0xffbf4f, 0.82 * fade)
+        .lineBetween(ray.x * trail, ray.y * trail, ray.x * head * 0.84, ray.y * head * 0.84);
+      flames.fillStyle(0xffe794, 0.86 * fade).fillCircle(ray.x * head, ray.y * head, 2.5);
+    }
+  };
+  paint();
+  scene.tweens.add({ targets: progress, value: 1, duration: 195, onUpdate: paint, onComplete: () => flames.destroy() });
+}
+
+export function showArcBolt(scene: Phaser.Scene, start: Point, end: Point, chain = false): void {
+  const bolt = transient(scene, "arc-bolt", start);
+  const x = end.x - start.x;
+  const y = end.y - start.y;
+  const angle = Math.atan2(y, x);
+  const divisions = Math.max(2, Math.ceil(Math.hypot(x, y) / 35));
+  const points = Array.from({ length: divisions + 1 }, (_, index) => {
+    const along = index / divisions;
+    const jitter = index === 0 || index === divisions ? 0 : (index % 2 ? 1 : -1) * (3 + index * 17 % 9);
+    return { x: x * along - Math.sin(angle) * jitter, y: y * along + Math.cos(angle) * jitter };
+  });
+  bolt.lineStyle(chain ? 10 : 16, 0x7962f1, 0.25).strokePoints(points);
+  bolt.lineStyle(chain ? 3 : 5, 0x98a9ff, 0.87).strokePoints(points);
+  bolt.lineStyle(2, 0xd8ffff, 1).strokePoints(points);
+  bolt.fillStyle(0xd4fdff, 0.88).fillCircle(0, 0, chain ? 4 : 8);
+  scene.tweens.add({ targets: bolt, alpha: 0, duration: chain ? 195 : 150, onComplete: () => bolt.destroy() });
 }
 
 export function showBossShockwave(scene: Phaser.Scene, origin: Point, radius: number): void {

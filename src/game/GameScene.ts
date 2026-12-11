@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { showBossShockwave, showImpact, showShot, showSweep } from "./CombatEffects";
+import { showArcBolt, showBossShockwave, showFlameCone, showImpact, showShot, showSweep, type BurstKind } from "./CombatEffects";
 import { meleeLook, rangedLook } from "./WeaponAppearance";
 import { AXE_STUMBLE_MS, AXE_STUMBLE_RECOVERY_MS, enemyHitPose, stumbleSpeed, type EnemyHitReaction } from "./EnemyHitReaction";
 import { corruptionEffects, itemCorruption } from "./Corruption";
@@ -38,6 +38,7 @@ import {
   type WeaponStats,
 } from "../domain/loadout";
 import { consumeAmmo, consumeMedicine, findQuickMedicine, listMedicineSelections, type MedicineSelection } from "../domain/combatInventory";
+import { AMMO_INFO, ARC_CHAIN_DAMAGE_MULTIPLIER, ARC_CHAIN_LIMIT, ARC_CHAIN_RANGE, FLAME_SPREAD } from "../domain/relicWeapons";
 import {
   commitExtraction,
   commitRunLoss,
@@ -211,6 +212,7 @@ export class GameScene extends Phaser.Scene {
   private exploredRooms = new Set<number>();
   private hp = PLAYER_MAX_HP;
   private reloadAction?: ReloadAction;
+  private fuelTrigger?: { pointer: Phaser.Input.Pointer; downTime: number };
   private medicalAction?: MedicalAction;
   private repairAction?: ArmorRepairAction;
   private selectedWeaponSlot: 1 | 2 = 1;
@@ -540,6 +542,7 @@ export class GameScene extends Phaser.Scene {
     this.exploredRooms = new Set<number>();
     this.hp = PLAYER_MAX_HP;
     this.reloadAction = undefined;
+    this.fuelTrigger = undefined;
     this.medicalAction = undefined;
     this.repairAction = undefined;
     this.selectedWeaponSlot = 1;
@@ -1855,6 +1858,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.cancelCombatAction("切换武器，动作已取消");
+    this.fuelTrigger = undefined;
     this.selectedWeaponSlot = slot;
     this.game.events.emit("hud:banner", `已切换至 ${weapon.name}`);
     this.emitHudState();
@@ -1953,7 +1957,11 @@ export class GameScene extends Phaser.Scene {
     const speed = PLAYER_SPEED * (this.reloadAction ? RELOAD_MOVE_MULTIPLIER : attackSlowdown);
     this.player.setVelocity(input.x * speed, input.y * speed);
 
-    if (Phaser.Input.Keyboard.JustDown(this.controls.attack)) this.performAttack(time);
+    const pressed = Phaser.Input.Keyboard.JustDown(this.controls.attack);
+    const fuelWeapon = this.selectedWeaponSlot === 2 && this.loadout.rangedWeapon?.weaponStats?.ammoType === "fuel";
+    const trigger = this.fuelTrigger;
+    const pointerHeld = trigger && trigger.pointer.leftButtonDown() && trigger.pointer.downTime === trigger.downTime;
+    if (pressed || (fuelWeapon && (this.controls.attack.isDown || pointerHeld))) this.performAttack(time);
   }
 
   private startMedicalUse(time: number): void {
@@ -2007,7 +2015,10 @@ export class GameScene extends Phaser.Scene {
 
   private handlePointerAttack(pointer: Phaser.Input.Pointer): void {
     if (this.lootPanelOpen || this.extractionPanelOpen || this.pauseMenuOpen) return;
-    if (pointer.leftButtonDown()) this.performAttack(this.time.now);
+    if (!pointer.leftButtonDown()) return;
+    this.fuelTrigger = this.selectedWeaponSlot === 2 && this.loadout.rangedWeapon?.weaponStats?.ammoType === "fuel"
+      ? { pointer, downTime: pointer.downTime } : undefined;
+    this.performAttack(this.time.now);
   }
 
   private performAttack(time: number): void {
@@ -2065,43 +2076,89 @@ export class GameScene extends Phaser.Scene {
     if (loadedAmmo <= 0) {
       if (loadoutAmmoCount(this.loadout, stats.ammoType) > 0) this.startReload(time);
       else {
+        if (stats.ammoType === "fuel") this.attackReadyAt = time + 400;
         this.game.events.emit("audio:event", "weapon.empty");
-        this.game.events.emit("hud:banner", "弹药耗尽 · 按 1 切换近战武器");
+        this.game.events.emit("hud:banner", `${AMMO_INFO[stats.ammoType].name}耗尽 · 按 1 切换近战武器`);
       }
       return;
     }
     this.attackReadyAt = time + stats.attackIntervalMs;
     this.loadout = { ...this.loadout, rangedWeapon: { ...weapon, weaponStats: { ...stats, loadedAmmo: loadedAmmo - 1 } } };
     const range = stats.range ?? 720;
-    const target = this.mobs
-      .filter((mob) => !mob.dead && mob.sprite.active && (!mob.isBoss || this.bossEncounterActive))
+    const look = rangedLook(weapon);
+    const visibleMobs = this.mobs.filter((mob) => !mob.dead && mob.sprite.active && (!mob.isBoss || this.bossEncounterActive));
+    const targets = visibleMobs
       .map((mob) => ({
         mob,
         distance: Phaser.Math.Distance.Between(this.player.x, this.player.y, mob.sprite.x, mob.sprite.y),
         angle: Math.abs(Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(this.player.x, this.player.y, mob.sprite.x, mob.sprite.y) - this.facing)),
       }))
-      .filter((entry) => entry.distance <= range && entry.angle <= Phaser.Math.DegToRad(10) && this.hasLineOfSight(entry.mob.sprite.x, entry.mob.sprite.y))
-      .sort((first, second) => first.distance - second.distance)[0];
+      .filter((entry) => entry.distance <= range && entry.angle <= (look === "ember-projector" ? FLAME_SPREAD : Phaser.Math.DegToRad(10))
+        && this.hasLineOfSight(entry.mob.sprite.x, entry.mob.sprite.y));
+    const visualMuzzle = this.hunterArtwork?.shoot(time, weapon);
+    if (look === "ember-projector") {
+      const origin = visualMuzzle && this.hasLineOfSight(visualMuzzle.x, visualMuzzle.y) ? visualMuzzle : this.player;
+      const ends = Array.from({ length: 9 }, (_, index) => {
+        const direction = this.facing + FLAME_SPREAD * (index / 4 - 1);
+        const end = { x: this.player.x + Math.cos(direction) * range, y: this.player.y + Math.sin(direction) * range };
+        return traceTerrain(this.dungeon, TILE_SIZE, origin, end) ?? end;
+      });
+      showFlameCone(this, origin, ends);
+      this.game.events.emit("audio:event", "weapon.ember.spray");
+      for (const { mob } of targets) this.hitWithRangedAttack(mob, this.player, stats, "scorch");
+      this.emitHudState();
+      return;
+    }
+    const target = targets.sort((first, second) => first.distance - second.distance)[0];
     const maxRange = { x: this.player.x + Math.cos(this.facing) * range, y: this.player.y + Math.sin(this.facing) * range };
     const wall = target ? undefined : traceTerrain(this.dungeon, TILE_SIZE, this.player, maxRange);
     const end = target?.mob.sprite ?? wall ?? maxRange;
-    const visualMuzzle = this.hunterArtwork?.shoot(time, weapon);
     const muzzle = visualMuzzle && this.hasLineOfSight(visualMuzzle.x, visualMuzzle.y)
       && !traceTerrain(this.dungeon, TILE_SIZE, visualMuzzle, end) ? visualMuzzle : undefined;
-    const look = rangedLook(weapon);
-    showShot(this, this.player, end, Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y), look, muzzle);
-    this.game.events.emit("audio:event", look === "rifle" ? "player.ranged.rifle" : "player.ranged.shot");
+    if (look === "arc-projector") {
+      showArcBolt(this, muzzle ?? this.player, end);
+      this.game.events.emit("audio:event", "weapon.arc.discharge");
+      if (target) this.chainArcAttack(target.mob, visibleMobs, stats);
+    } else {
+      showShot(this, this.player, end, Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y), look, muzzle);
+      this.game.events.emit("audio:event", look === "rifle" ? "player.ranged.rifle" : "player.ranged.shot");
+    }
     if (target) {
-      const critical = Math.random() < stats.critChance;
-      const direction = Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y);
-      showImpact(this, target.mob.sprite, direction, critical ? "critical" : "hit");
-      this.game.events.emit("audio:event", critical ? "combat.critical" : "combat.ranged.hit");
-      this.damageMob(target.mob, Math.round(stats.damage * (critical ? 1.5 : 1)), critical, { direction });
+      if (look !== "arc-projector") {
+        const critical = this.hitWithRangedAttack(target.mob, this.player, stats, "hit");
+        this.game.events.emit("audio:event", critical ? "combat.critical" : "combat.ranged.hit");
+      }
     } else if (wall) {
       showImpact(this, wall, this.facing + Math.PI, "stone");
       this.game.events.emit("audio:event", "combat.shot.wall");
     }
     this.emitHudState();
+  }
+
+  private hitWithRangedAttack(mob: MobState, origin: WorldPoint, stats: WeaponStats, burst: BurstKind, multiplier = 1): boolean {
+    const critical = Math.random() < stats.critChance;
+    const direction = Phaser.Math.Angle.Between(origin.x, origin.y, mob.sprite.x, mob.sprite.y);
+    showImpact(this, mob.sprite, direction, critical ? "critical" : burst);
+    this.damageMob(mob, Math.round(stats.damage * multiplier * (critical ? 1.5 : 1)), critical, { direction });
+    return critical;
+  }
+
+  private chainArcAttack(first: MobState, candidates: MobState[], stats: WeaponStats): void {
+    const struck = new Set<MobState>([first]);
+    this.hitWithRangedAttack(first, this.player, stats, "arc-hit");
+    let origin = first.sprite;
+    for (let jump = 1; jump <= ARC_CHAIN_LIMIT; jump += 1) {
+      const next = candidates
+        .filter((mob) => !struck.has(mob))
+        .map((mob) => ({ mob, distance: Phaser.Math.Distance.BetweenPoints(origin, mob.sprite) }))
+        .filter(({ mob, distance }) => distance <= ARC_CHAIN_RANGE && !traceTerrain(this.dungeon, TILE_SIZE, origin, mob.sprite))
+        .sort((left, right) => left.distance - right.distance)[0];
+      if (!next) break;
+      struck.add(next.mob);
+      showArcBolt(this, origin, next.mob.sprite, true);
+      this.hitWithRangedAttack(next.mob, origin, stats, "arc-hit", ARC_CHAIN_DAMAGE_MULTIPLIER ** jump);
+      origin = next.mob.sprite;
+    }
   }
 
   private hasLineOfSight(targetX: number, targetY: number): boolean {
@@ -3006,7 +3063,7 @@ export class GameScene extends Phaser.Scene {
       : this.reloadAction
       ? {
           kind: "reload" as const,
-          label: `正在换弹 · ${this.loadout.rangedWeapon?.name ?? "远程武器"}`,
+          label: `正在${weaponStats.ammoType ? AMMO_INFO[weaponStats.ammoType].load : "换弹"} · ${activeWeaponName}`,
           progress: Phaser.Math.Clamp((this.time.now - this.reloadAction.startedAt) / (this.reloadAction.completesAt - this.reloadAction.startedAt), 0, 1),
         }
       : this.medicalAction
@@ -3029,6 +3086,7 @@ export class GameScene extends Phaser.Scene {
       corruption,
       weaponName: activeWeaponName,
       weaponKind: ranged ? "ranged" : "melee",
+      ammoType: ranged ? weaponStats.ammoType : undefined,
       loadedAmmo: ranged ? weaponStats.loadedAmmo ?? 0 : 0,
       magazineSize: ranged ? weaponStats.magazineSize ?? 0 : 0,
       reserveAmmo: ranged && weaponStats.ammoType ? loadoutAmmoCount(this.loadout, weaponStats.ammoType) : 0,

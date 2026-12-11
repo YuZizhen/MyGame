@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { AMMO_INFO, formatAmmo } from "../domain/relicWeapons";
 import { corruptionBoostLabel, corruptionEffects, formatCorruption, itemCorruption, MAX_EFFECTIVE_CORRUPTION } from "./Corruption";
 import { createCorruptionVignette } from "./CorruptionArtwork";
 import { CHEST_GRID_SIZE } from "./ChestGrid";
@@ -1661,7 +1662,7 @@ export class HudScene extends Phaser.Scene {
     this.profileText
       .setText(
         state.weaponKind === "ranged"
-          ? `${state.weaponName}  ${state.loadedAmmo}/${state.magazineSize} · 备弹 ${state.reserveAmmo}${state.loadedAmmo < state.magazineSize && state.reserveAmmo > 0 ? " · R 换弹" : ""}`
+          ? `${state.weaponName}  ${state.loadedAmmo}/${state.magazineSize} · 备用 ${formatAmmo(state.reserveAmmo, state.ammoType)}${state.loadedAmmo < state.magazineSize && state.reserveAmmo > 0 ? ` · R ${state.ammoType ? AMMO_INFO[state.ammoType].load : "换弹"}` : ""}`
           : `${state.weaponName} · 近战${state.weaponName !== "应急短刃" ? " · V 应急短刃" : ""}`,
       )
       .setColor(

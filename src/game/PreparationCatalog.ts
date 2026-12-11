@@ -1,4 +1,5 @@
 import type { ItemInstance } from "../domain/loadout";
+import { formatAmmo } from "../domain/relicWeapons";
 import { MARKET_CATALOG, type MarketCatalogItem, type PlayerProfile } from "../profile/profileStore";
 
 export interface PreparationGroup {
@@ -35,7 +36,7 @@ export function preparationCatalog(profile: PlayerProfile): PreparationGroup[] {
 export function preparationQuantity(group: PreparationGroup, items: ItemInstance[]): string {
   if (group.item.tags.includes("ammo")) {
     const rounds = items.reduce((total, item) => total + (item.quantity ?? 0), 0);
-    return `${rounds} 发`;
+    return formatAmmo(rounds, group.item.ammoType);
   }
   return `${items.length} 件`;
 }

@@ -155,7 +155,7 @@ try {
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     const labels = hub.objects.filter((object) => typeof object.text === "string").map((object) => object.text);
-    return hub.view === "market" && ["枪械", "弹药", "护具", "医疗", "甲修", "制式手枪", "购买  -95"].every((text) => labels.includes(text))
+    return hub.view === "market" && ["远程", "弹药", "护具", "医疗", "甲修", "制式手枪", "购买  -95"].every((text) => labels.includes(text))
       && !labels.includes("出售物资");
   });
   assert(await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName("vault-item-pistol")),
@@ -1673,6 +1673,99 @@ try {
   });
   assert(heavyResistance.elite && heavyResistance.boss, `Heavy enemies lost their attack on hit: ${JSON.stringify(heavyResistance)}`);
   await page.waitForFunction(() => window.__qaHeavyAttacks.bossCharged && window.__qaHeavyAttacks.bruteFinished);
+
+  await page.goto(`${BASE_URL}/?qa=chest`);
+  await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+  await page.evaluate(async () => {
+    const { RELIC_STOCK } = await import("/src/domain/relicWeapons.ts");
+    const { autoPlaceItem } = await import("/src/domain/loadout.ts");
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const { startRoom, tiles, width } = run.dungeon;
+    const { centerX, centerY } = startRoom;
+    const x = (centerX + 0.5) * 64;
+    const y = (centerY + 0.5) * 64;
+    for (const mob of run.mobs) {
+      if (mob.isBoss || mob.dead) continue;
+      mob.dead = true;
+      mob.sprite.disableBody(true, true);
+    }
+    run.player.body.reset(x, y);
+    run.cameras.main.centerOn(x, y);
+    run.updateFog(true);
+    const dummies = [[82, 0], [106, 48], [110, 115], [18, 135], [185, -95]].map(([dx, dy], index) => {
+      const home = { x: x + dx, y: y + dy };
+      const mob = run.spawnMob("brute", home.x, home.y, {
+        roomId: startRoom.id, home, chestId: `qa-relic:${index}`, trail: [], returning: false,
+      });
+      mob.speed = 0;
+      mob.nextAttackAt = Infinity;
+      return mob;
+    });
+    const flameWall = (centerY - 1) * width + centerX + 1;
+    const previousTile = tiles[flameWall];
+    tiles[flameWall] = 2;
+    const item = (sku) => ({ ...RELIC_STOCK.find((product) => product.sku === sku).item, id: `qa:${sku}` });
+    const equip = (sku, loadedAmmo) => {
+      const weapon = item(sku);
+      run.loadout.rangedWeapon = { ...weapon, weaponStats: { ...weapon.weaponStats, critChance: 0, loadedAmmo } };
+      run.attackReadyAt = 0;
+      run.selectedWeaponSlot = 2;
+    };
+    const fire = () => { run.facing = 0; run.performRangedAttack(run.time.now); };
+    const trace = window.__qaRelic = { sprays: 0, verifyArc: undefined };
+    run.game.events.on("audio:event", (event) => { if (event === "weapon.ember.spray") trace.sprays++; });
+    run.input.activePointer.position.set(980, 365);
+    equip("ember_projector", 24);
+    for (const sku of ["ember_fuel", "arc_cell"]) {
+      run.loadout.backpack = autoPlaceItem(run.loadout.backpack, item(sku)).value;
+    }
+    fire();
+    trace.flameHit = dummies[0].hp === 98 && dummies[1].hp === 98 && dummies.slice(2).every((mob) => mob.hp === 110)
+      && Boolean(run.children.getByName("combat-fx:ember-cone"));
+    trace.verifyArc = () => {
+      tiles[flameWall] = previousTile;
+      dummies[4].dead = true;
+      dummies[4].sprite.disableBody(true, true);
+      equip("arc_projector", 8);
+      const before = dummies.map((mob) => mob.hp);
+      fire();
+      const damage = dummies.map((mob, index) => before[index] - mob.hp);
+      const bolts = run.children.list.filter((object) => object.name === "combat-fx:arc-bolt").length;
+      const block = (centerY + 2) * width + centerX + 2;
+      const floor = tiles[block];
+      const thirdHp = dummies[2].hp;
+      tiles[block] = 2;
+      run.attackReadyAt = 0;
+      fire();
+      tiles[block] = floor;
+      return { damage, bolts, chainBlocked: dummies[2].hp === thirdHp, fuel: run.loadout.backpack.pockets
+        .flatMap((pocket) => pocket.placements).find(({ item }) => item.ammoType === "fuel").item.quantity };
+    };
+  });
+  assert(await page.evaluate(() => window.__qaRelic.flameHit), "Fuel cone missed valid targets or damaged a target behind a wall");
+  await page.keyboard.down("Space");
+  try {
+    await page.waitForFunction(() => window.__qaRelic.sprays >= 3, undefined, { timeout: 8_000 });
+  } finally {
+    await page.keyboard.up("Space");
+  }
+  const relic = await page.evaluate(() => window.__qaRelic.verifyArc());
+  assert(JSON.stringify(relic.damage) === "[27,18,11,0,0]" && relic.bolts === 3 && relic.chainBlocked && relic.fuel === 60,
+    `Relic chain, terrain, or reserve regression: ${JSON.stringify(relic)}`);
+  await page.keyboard.down("r");
+  try {
+    await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").reloadAction, undefined, { timeout: 8_000 });
+  } finally {
+    await page.keyboard.up("r");
+  }
+  await page.waitForFunction(() => {
+    const game = window.__ASHEN_GAME__;
+    const run = game.scene.getScene("GameScene");
+    const hud = game.scene.getScene("HudScene");
+    return run.loadout.rangedWeapon.weaponStats.loadedAmmo === 8 && hud.hudState.reserveAmmo === 10
+      && hud.hudState.ammoType === "arc" && run.loadout.backpack.pockets.flatMap((pocket) => pocket.placements)
+        .find(({ item }) => item.ammoType === "fuel").item.quantity === 60;
+  });
 
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=chest`);

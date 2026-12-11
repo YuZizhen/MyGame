@@ -148,6 +148,7 @@ export interface HudState {
   corruption: number;
   weaponName: string;
   weaponKind: "melee" | "ranged";
+  ammoType?: AmmoType;
   loadedAmmo: number;
   magazineSize: number;
   reserveAmmo: number;

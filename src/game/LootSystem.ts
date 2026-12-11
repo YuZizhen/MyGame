@@ -1,6 +1,7 @@
 import type { ChestType, LootItem, LootRarity } from "./types";
 import type { AmmoType, MedicalStats, WeaponStats } from "../domain/loadout";
 import { corruptionEffects } from "./Corruption";
+import { RELIC_STOCK } from "../domain/relicWeapons";
 
 export function rollEnemyChest(isElite: boolean, roll: number, corruption = 0): "supply" | "reliquary" | undefined {
   const effect = corruptionEffects(corruption);
@@ -41,6 +42,14 @@ const TEMPLATES: LootTemplate[] = [
   { id: "oath_plate", name: "旧誓胸甲", width: 2, height: 2, baseValue: 58, icon: "armor", tags: ["armor", "valuable"], armorStats: { tier: 2, currentDurability: 70, maxDurability: 70, damageReduction: 0.42 } },
   { id: "corrupt_tablet", name: "腐化石板", width: 2, height: 2, baseValue: 64, icon: "relic", tags: ["valuable"] },
 ];
+
+const RELIC_TEMPLATES: LootTemplate[] = RELIC_STOCK.map(({ item }) => ({
+  id: item.definitionId, name: item.name, width: item.width, height: item.height, baseValue: item.value,
+  icon: item.icon, tags: [...item.tags],
+  rangedBase: "weaponStats" in item ? item.weaponStats : undefined,
+  ammoType: "ammoType" in item ? item.ammoType : undefined,
+}));
+const RELIC_SUPPLIES = RELIC_TEMPLATES.filter((item) => item.ammoType);
 
 const BOSS_RED_TEMPLATE: LootTemplate = {
   id: "warden_idol",
@@ -120,8 +129,11 @@ export function generateChestLoot(chestId: string, type: ChestType, seed: number
     } else if (rarity === "red") {
       template = RED_CARGO[Math.floor(templateRoll * RED_CARGO.length)];
     } else {
-      const templatePoolSize = supplySlot ? 3 : TEMPLATES.length;
-      template = TEMPLATES[Math.floor(templateRoll * templatePoolSize)];
+      const relicRoll = seededValue(seed * 283 + index * 239 + 151);
+      const pool = supplySlot ? TEMPLATES.slice(0, 3)
+        : relicRoll < (type === "supply" ? 0.10 : 0.16) ? (type === "supply" ? RELIC_SUPPLIES : RELIC_TEMPLATES)
+          : TEMPLATES;
+      template = pool[Math.floor(templateRoll * pool.length)];
     }
     const multiplier = rarity === "red" ? 8.5 : rarity === "rare" ? 5.5 : rarity === "magic" ? 2.4 : 1;
     const variation = 0.9 + seededValue(seed * 101 + index * 53) * 0.2;
@@ -136,7 +148,10 @@ export function generateChestLoot(chestId: string, type: ChestType, seed: number
       icon: template.icon,
       tags: template.tags,
       weaponStats: weaponStatsFor(template, rarity),
-      quantity: template.ammoType ? 20 + Math.floor(seededValue(seed * 149 + index * 71) * 41) : undefined,
+      quantity: template.ammoType
+        ? (template.ammoType === "arc" ? 4 + Math.floor(seededValue(seed * 149 + index * 71) * 9)
+          : 20 + Math.floor(seededValue(seed * 149 + index * 71) * 41))
+        : undefined,
       maxQuantity: template.ammoType ? 60 : undefined,
       ammoType: template.ammoType,
       medicalStats: template.medicalStats ? { ...template.medicalStats } : undefined,

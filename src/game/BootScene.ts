@@ -8,6 +8,7 @@ import inventoryGearUrl from "../assets/vault-art/inventory-gear.png";
 import inventorySuppliesUrl from "../assets/vault-art/inventory-supplies.png";
 import materialsUrl from "../assets/vault-art/materials-v2.jpg";
 import preparationHunterUrl from "../assets/vault-art/preparation-hunter.png";
+import relicWeaponsUrl from "../assets/vault-art/relic-weapons.png";
 import sceneryUrl from "../assets/vault-art/scenery-v2.png";
 import { VAULT_ART } from "./VaultArtwork";
 import { INVENTORY_ATLASES, prepareInventoryArtwork } from "./InventoryArtwork";
@@ -30,6 +31,7 @@ export class BootScene extends Phaser.Scene {
     this.load.spritesheet(PREPARATION_HUNTER, preparationHunterUrl, { frameWidth: 443, frameHeight: 887 });
     this.load.image(INVENTORY_ATLASES.gear, inventoryGearUrl);
     this.load.image(INVENTORY_ATLASES.supplies, inventorySuppliesUrl);
+    this.load.image(INVENTORY_ATLASES.relics, relicWeaponsUrl);
   }
 
   create(): void {

@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { VAULT_ART } from "./VaultArtwork";
 import { quoteWorkshopRepair } from "../domain/armor";
+import { formatAmmo } from "../domain/relicWeapons";
 import { containerCapacity, containerUsedCells, itemCurrentValue, weaponDamagePerSecond, weaponSlotFor, type ItemInstance, type ItemRarity } from "../domain/loadout";
 import {
   MARKET_CATALOG,
@@ -29,7 +30,7 @@ import { drawPreparationHunter } from "./PreparationHunter";
 type HubView = "home" | "warehouse" | "market" | "preparation";
 const VIEW_LABELS = { home: "灰烬前厅", warehouse: "仓库", market: "灰市交易行", preparation: "战前配装" };
 const MARKET_CATEGORIES = [
-  { label: "枪械", matches: (item: MarketCatalogItem["item"]) => item.weaponStats?.kind === "ranged" },
+  { label: "远程", matches: (item: MarketCatalogItem["item"]) => item.weaponStats?.kind === "ranged" },
   { label: "弹药", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("ammo") },
   { label: "护具", matches: (item: MarketCatalogItem["item"]) => Boolean(item.armorStats) },
   { label: "医疗", matches: (item: MarketCatalogItem["item"]) => item.tags.includes("medicine") },
@@ -403,7 +404,9 @@ export class HubScene extends Phaser.Scene {
     const armor = items.find((item) => item.armorStats);
     const medicine = items.filter((item) => item.tags.includes("medicine"));
     const ammo = items.filter((item) => item.tags.includes("ammo"));
-    const rounds = ammo.reduce((total, item) => total + (item.quantity ?? 0), 0);
+    const ammoType = ranged?.weaponStats?.ammoType;
+    const compatible = ammo.filter((item) => item.ammoType === ammoType);
+    const rounds = compatible.reduce((total, item) => total + (item.quantity ?? 0), 0);
     for (let ring = 5; ring > 0; ring -= 1) {
       this.graphics.fillStyle(0x477575, 0.063).fillEllipse(435, 306, ring * 45, ring * 79);
     }
@@ -415,7 +418,8 @@ export class HubScene extends Phaser.Scene {
     this.drawPreparationSlot(530, 137, "armor", "护甲", armor, armor?.name ?? "空槽", "护具");
     this.drawPreparationSlot(244, 263, "ranged", "远程", ranged, ranged?.name ?? "空槽", "武器", "ranged");
     this.drawPreparationSlot(530, 263, "medicine", "医疗", medicine[0], `${medicine.length} 件`, "医疗");
-    this.drawPreparationSlot(244, 389, "ammo", "弹药", ammo[0], `${rounds} 发`, "弹药");
+    this.drawPreparationSlot(244, 389, "ammo", "弹药", compatible[0] ?? ammo[0],
+      ammoType ? formatAmmo(rounds, ammoType) : `${ammo.length} 组`, "弹药");
 
     this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(246, 553, 624, 553);
     if (deployment) {
@@ -465,7 +469,7 @@ export class HubScene extends Phaser.Scene {
       const weapons = items.filter((entry) => entry.tags.includes("weapon"));
       const occupied = item.armorStats ? items.some((entry) => entry.armorStats)
         : item.tags.includes("weapon") && weapons.some((entry) => weaponSlotFor(entry) === weaponSlotFor(item));
-      const addLabel = item.quantity !== undefined ? `加入 ${item.quantity} 发` : occupied ? "更换装备" : "加入出战负载";
+      const addLabel = item.quantity !== undefined ? `加入 ${formatAmmo(item.quantity, item.ammoType)}` : occupied ? "更换装备" : "加入出战负载";
       this.drawItemIcon(item, 712, 510, 0.68);
       this.addText(750, 486, item.name, { fontSize: "17px", fontStyle: "bold", color: "#e3e8e9" });
       const condition = item.armorStats ? ` · 耐久 ${item.armorStats.currentDurability}/${item.armorStats.maxDurability}` : "";
@@ -473,11 +477,11 @@ export class HubScene extends Phaser.Scene {
       this.addText(684, 551, describeItem(item).purpose, { fontSize: "12px", lineSpacing: 5, color: "#aeb8bb", wordWrap: { width: 548, useAdvancedWrap: true } });
       this.createButton(684, 609, 168, 40, next ? addLabel : "库存不足", "primary", () => { if (next) this.handlePreparedToggle(next); }, Boolean(next));
       const remove = group.selected.at(-1);
-      this.createButton(865, 609, 146, 40, remove?.quantity !== undefined ? `移回 ${remove.quantity} 发` : "移回仓库", "secondary", () => { if (remove) this.handlePreparedToggle(remove); }, Boolean(remove));
+      this.createButton(865, 609, 146, 40, remove?.quantity !== undefined ? `移回 ${formatAmmo(remove.quantity, remove.ammoType)}` : "移回仓库", "secondary", () => { if (remove) this.handlePreparedToggle(remove); }, Boolean(remove));
       if (group.product) {
         const product = group.product;
         const canBuy = this.profile.credits >= product.price && this.profileStatus !== "unavailable" && this.profileStatus !== "unsupported";
-        const amount = product.item.quantity !== undefined ? ` ${product.item.quantity} 发` : " 1 件";
+        const amount = product.item.quantity !== undefined ? ` ${formatAmmo(product.item.quantity, product.item.ammoType)}` : " 1 件";
         this.createButton(1024, 609, 208, 40, canBuy ? `购买${amount} · ${product.price} 币` : `余额不足 · 需要 ${product.price} 币`, "secondary", () => this.handlePurchase(product), canBuy);
       }
     }
@@ -574,7 +578,7 @@ export class HubScene extends Phaser.Scene {
 
     this.addText(x + 15, footerY + 10, item.name, { fontSize: "16px", fontStyle: "bold", color: "#e0e6e7" });
     const size = `${item.width}×${item.height}`;
-    const spec = item.quantity === undefined ? size : `${size} · ${item.quantity} 发`;
+    const spec = item.quantity === undefined ? size : `${size} · ${formatAmmo(item.quantity, item.ammoType)}`;
     this.addText(x + 15, y + height - 16, spec, { fontSize: "12px", color: "#9facb0" }).setOrigin(0, 1);
     this.addText(x + width - 15, y + height - 15, `${product.price} 币`, {
       fontFamily: MONO, fontSize: "18px", fontStyle: "bold", color: "#f0c37a",
@@ -629,7 +633,7 @@ export class HubScene extends Phaser.Scene {
         if (result.ok) {
           this.profile = result.profile;
           this.profileStatus = result.loadStatus;
-          this.notice = `已合并至 ${result.item?.quantity}/60 发。`;
+          this.notice = `已合并至 ${result.item?.quantity ?? 0}/${formatAmmo(60, item.ammoType)}。`;
         } else {
           this.notice = result.error === "invalid_selection" ? "没有整备状态相同的可合并弹药。" : "弹药合并未完成。";
         }

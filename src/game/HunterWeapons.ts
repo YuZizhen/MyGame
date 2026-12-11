@@ -27,6 +27,8 @@ const WEAPON_ART = {
   axe: { size: 57, grip: [0.18, 0.86], angle: 0.78 },
   pistol: { size: 37, grip: [0.15, 0.72], angle: 0, muzzle: [0.96, 0.21], support: [0.31, 0.53] },
   rifle: { size: 65, grip: [0.32, 0.66], angle: 0.63, muzzle: [0.98, 0.051], support: [0.57, 0.45] },
+  "ember-projector": { size: 58, grip: [0.19, 0.63], angle: 0.21, muzzle: [0.96, 0.38], support: [0.52, 0.66] },
+  "arc-projector": { size: 66, grip: [0.14, 0.67], angle: 0.23, muzzle: [0.98, 0.39], support: [0.58, 0.52] },
 } as const;
 
 type Point = { x: number; y: number };
@@ -64,7 +66,7 @@ export function attachHunterWeapons(scene: Phaser.Scene) {
     const art = WEAPON_ART[look];
     const key = weaponArtworkKey(look);
     const ranged = "muzzle" in art;
-    const rifle = look === "rifle";
+    const rifle = look === "rifle" || look === "arc-projector";
     const recoil = ranged ? Math.max(0, 1 - (time - shotAt) / (rifle ? 154 : 100)) ** 2 : 0;
     const reloadTilt = ranged ? reload * 0.58 : 0;
     let swingArc = 0;

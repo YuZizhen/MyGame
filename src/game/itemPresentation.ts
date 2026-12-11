@@ -1,4 +1,5 @@
 import { weaponDamagePerSecond, type ItemInstance, type ItemRarity, type ItemTag, type WeaponStats } from "../domain/loadout";
+import { AMMO_INFO, formatAmmo } from "../domain/relicWeapons";
 
 export interface PresentableItem {
   definitionId?: string;
@@ -8,6 +9,7 @@ export interface PresentableItem {
   weaponStats?: ItemInstance["weaponStats"];
   quantity?: number;
   maxQuantity?: number;
+  ammoType?: ItemInstance["ammoType"];
   medicalStats?: ItemInstance["medicalStats"];
   armorStats?: ItemInstance["armorStats"];
   repairStats?: ItemInstance["repairStats"];
@@ -109,6 +111,10 @@ const FLAVOR_BY_DEFINITION: Record<string, string> = {
   rifle_ammo: "装药量更高的步枪弹药，携带时占用更多空间。",
   service_pistol: "可靠的制式手枪，适合作为初级远程武器。",
   semi_rifle: "半自动遗迹步枪，射程与单发威力都很出色。",
+  ember_projector: "封有余火的炼金遗器，喷口是一枚熔铸的火蜥蜴头。",
+  ember_fuel: "熔炉里提炼的琥珀色燃油，用于余烬喷射器。",
+  arc_projector: "以悬浮雷晶引导电弧的遗迹武器。",
+  arc_cell: "矿晶内部储存着不稳定的雷能，用于雷弧发射器。",
   salvaged_magazine: "从旧时代武器上拆下的弹匣，结构尚且完整。",
   flash_charge: "撞击后会释放强光的炼金药剂。",
   ember_gem: "内部仍有微弱余烬流动的半透明宝石。",
@@ -149,10 +155,15 @@ export function describeItem(item: PresentableItem): ItemPresentation {
   }
   if (has(tags, "weapon")) {
     const ranged = item.weaponStats?.kind === "ranged";
+    const ammo = item.weaponStats?.ammoType;
+    const use = ammo === "fuel" ? "按住攻击喷出近距离扇形火浪，可同时命中多个目标。"
+      : ammo === "arc" ? "电弧命中后最多跳跃两次，伤害逐次降低。"
+      : "装备后可远程射击。";
     return {
       category: ranged ? "远程武器" : "近战武器",
       rarityLabel,
-      purpose: ranged ? "装备后可远程射击；需要对应弹药并花费时间换弹。" : "可装备到主武器位，保留应急短刃作为备用。",
+      purpose: ranged ? `${use}${ammo ? `消耗${AMMO_INFO[ammo].name}，按 R ${AMMO_INFO[ammo].load}。` : "需要匹配的弹药。"}`
+        : "可装备到主武器位，保留应急短刃作为备用。",
       flavor: FLAVOR_BY_DEFINITION[definitionId] ?? (ranged ? "需要弹药驱动的远程武器。" : "可在地穴中使用的近战武器。"),
     };
   }
@@ -194,7 +205,7 @@ export function describeItem(item: PresentableItem): ItemPresentation {
     return {
       category: "弹药补给",
       rarityLabel,
-      purpose: `每格最多60发，当前 ${item.quantity ?? 0}/${item.maxQuantity ?? 60}；按 R 为对应枪械换弹。`,
+      purpose: `每组最多 ${formatAmmo(item.maxQuantity ?? 60, item.ammoType)}，当前 ${formatAmmo(item.quantity ?? 0, item.ammoType)}。按 R 为匹配武器装填。`,
       flavor: FLAVOR_BY_DEFINITION[definitionId] ?? "尚可使用或交易的弹药组件。",
     };
   }

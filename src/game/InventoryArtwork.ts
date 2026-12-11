@@ -1,11 +1,12 @@
 import type Phaser from "phaser";
 import type { ItemIcon } from "../domain/loadout";
 
-export const INVENTORY_ATLASES = { gear: "vault-gear-art", supplies: "vault-supply-art" } as const;
+export const INVENTORY_ATLASES = { gear: "vault-gear-art", supplies: "vault-supply-art", relics: "vault-relic-weapons-art" } as const;
 
 type InventoryIcon = ItemIcon | "backpack" | "rig" | "bandage" | "potion";
 const GEAR = ["blade", "axe", "armor", "helm", "pistol", "rifle", "ammo", "backpack", "rig"] as const;
 const SUPPLIES = ["gem", "pouch", "ring", "scroll", "relic", "medkit", "repair", "bandage", "potion"] as const;
+const RELICS = ["ember-projector", "arc-projector", "fuel", "arc-cell"] as const;
 const iconKey = (icon: InventoryIcon): string => `vault-item-${icon}`;
 
 export const weaponArtworkKey = iconKey;
@@ -13,14 +14,16 @@ export const weaponArtworkKey = iconKey;
 export function prepareInventoryArtwork(scene: Phaser.Scene): void {
   cropAtlas(scene, INVENTORY_ATLASES.gear, GEAR);
   cropAtlas(scene, INVENTORY_ATLASES.supplies, SUPPLIES);
+  cropAtlas(scene, INVENTORY_ATLASES.relics, RELICS);
 }
 
 function cropAtlas(scene: Phaser.Scene, key: string, icons: readonly InventoryIcon[]): void {
   if (!scene.textures.exists(key)) return;
   const source = scene.textures.get(key).getSourceImage();
   if (!(source instanceof HTMLImageElement)) return;
-  const cellWidth = Math.floor(source.width / 3);
-  const cellHeight = Math.floor(source.height / 3);
+  const columns = Math.sqrt(icons.length);
+  const cellWidth = Math.floor(source.width / columns);
+  const cellHeight = Math.floor(source.height / columns);
   const cell = document.createElement("canvas");
   cell.width = cellWidth;
   cell.height = cellHeight;
@@ -30,7 +33,7 @@ function cropAtlas(scene: Phaser.Scene, key: string, icons: readonly InventoryIc
     const name = iconKey(icon);
     if (scene.textures.exists(name)) return;
     context.clearRect(0, 0, cellWidth, cellHeight);
-    context.drawImage(source, index % 3 * cellWidth, Math.floor(index / 3) * cellHeight,
+    context.drawImage(source, index % columns * cellWidth, Math.floor(index / columns) * cellHeight,
       cellWidth, cellHeight, 0, 0, cellWidth, cellHeight);
     const { data } = context.getImageData(0, 0, cellWidth, cellHeight);
     let left = cellWidth;

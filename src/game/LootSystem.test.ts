@@ -66,7 +66,8 @@ describe("generateChestLoot", () => {
     expect(weapons.length).toBeGreaterThan(0);
     expect(weapons.every((item) => item.weaponStats !== undefined)).toBe(true);
     expect(weapons.filter((item) => item.weaponStats!.kind !== "ranged").every((item) => item.weaponStats!.damage >= 30 && item.weaponStats!.damage <= 38)).toBe(true);
-    expect(weapons.filter((item) => item.weaponStats!.kind === "ranged").every((item) => item.weaponStats!.damage >= 20 && item.weaponStats!.damage <= 32)).toBe(true);
+    expect(weapons.filter((item) => item.weaponStats!.kind === "ranged" && item.weaponStats!.ammoType !== "fuel")
+      .every((item) => item.weaponStats!.damage >= 20 && item.weaponStats!.damage <= 32)).toBe(true);
     expect(items.filter((item) => !item.tags.includes("weapon")).every((item) => item.weaponStats === undefined)).toBe(true);
   });
 
@@ -79,6 +80,16 @@ describe("generateChestLoot", () => {
     expect(ammo.every((item) => item.quantity! >= 1 && item.quantity! <= 60 && item.maxQuantity === 60)).toBe(true);
     expect(medicine.length).toBeGreaterThan(0);
     expect(medicine.every((item) => item.medicalStats && item.medicalStats.useTimeMs > 0)).toBe(true);
+  });
+
+  it("includes dedicated relic weapons and their ammo without putting weapons in the guaranteed supply slot", () => {
+    const supply = Array.from({ length: 200 }, (_, seed) => generateChestLoot("supply", "supply", seed));
+    expect(supply.every(([first]) => !first.tags.includes("weapon"))).toBe(true);
+    const hidden = Array.from({ length: 200 }, (_, seed) => generateChestLoot("hidden", "hidden", seed)).flat();
+    expect(hidden.some((item) => item.templateId === "ember_projector" && item.weaponStats?.ammoType === "fuel")).toBe(true);
+    expect(hidden.some((item) => item.templateId === "arc_projector" && item.weaponStats?.ammoType === "arc")).toBe(true);
+    expect(supply.flat().some((item) => item.ammoType === "fuel")).toBe(true);
+    expect(supply.flat().some((item) => item.ammoType === "arc" && item.quantity! <= 12)).toBe(true);
   });
 });
 

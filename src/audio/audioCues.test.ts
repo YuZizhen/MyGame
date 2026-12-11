@@ -24,6 +24,8 @@ const EMITTED_AUDIO_EVENTS = [
   "player.ranged.shot",
   "player.ranged.rifle",
   "weapon.empty",
+  "weapon.ember.spray",
+  "weapon.arc.discharge",
   "weapon.reload.start",
   "weapon.reload.complete",
   "combat.melee.hit",

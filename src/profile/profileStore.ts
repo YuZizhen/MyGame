@@ -3,6 +3,7 @@ import {
   EXPEDITION_BACKPACK,
   autoPlaceItem,
   createEmptyContainer,
+  isAmmoType,
   itemCurrentValue,
   listContainerItems,
   mergeAmmoStacks,
@@ -11,6 +12,7 @@ import {
   type ItemInstance,
 } from "../domain/loadout";
 import { quoteWorkshopRepair } from "../domain/armor";
+import { RELIC_STOCK } from "../domain/relicWeapons";
 
 export const PROFILE_SCHEMA_VERSION = 3 as const;
 export const MARKET_SELL_RATES = {
@@ -75,6 +77,7 @@ export const MARKET_CATALOG: readonly MarketCatalogItem[] = [
   { sku: "warden_armor", price: 210, item: { definitionId: "warden_armor", name: "守门重甲", width: 2, height: 3, tags: ["armor"], value: 210, corruption: 0, rarity: "rare", icon: "armor", armorStats: { tier: 3, currentDurability: 90, maxDurability: 90, damageReduction: 0.55 } } },
   { sku: "patch_kit", price: 12, item: { definitionId: "patch_kit", name: "简易甲修", width: 1, height: 1, tags: ["tool", "tactical"], value: 12, corruption: 0, icon: "repair", repairStats: { restoreAmount: 15, maxDurabilityLoss: 5, useTimeMs: 1400 } } },
   { sku: "forge_kit", price: 42, item: { definitionId: "forge_kit", name: "高级甲修", width: 1, height: 2, tags: ["tool", "tactical"], value: 42, corruption: 0, rarity: "magic", icon: "repair", repairStats: { restoreAmount: 75, maxDurabilityLoss: 15, useTimeMs: 2600 } } },
+  ...RELIC_STOCK,
 ];
 
 export interface StorageAdapter {
@@ -117,7 +120,7 @@ const ITEM_TAGS = new Set([
   "red_cargo",
 ]);
 const ITEM_RARITIES = new Set(["common", "magic", "rare", "red"]);
-const ITEM_ICONS = new Set(["gem", "pouch", "ring", "blade", "scroll", "helm", "axe", "armor", "repair", "relic", "pistol", "rifle", "ammo", "medkit"]);
+const ITEM_ICONS = new Set(["gem", "pouch", "ring", "blade", "scroll", "helm", "axe", "armor", "repair", "relic", "pistol", "rifle", "ammo", "medkit", "ember-projector", "arc-projector", "fuel", "arc-cell"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -149,7 +152,7 @@ function isWeaponStats(value: unknown): boolean {
     && (value.magazineSize === undefined || (Number.isInteger(value.magazineSize) && Number(value.magazineSize) > 0))
     && (value.loadedAmmo === undefined || (Number.isInteger(value.loadedAmmo) && Number(value.loadedAmmo) >= 0 && Number(value.loadedAmmo) <= Number(value.magazineSize)))
     && (value.reloadMs === undefined || (isFiniteNonNegative(value.reloadMs) && Number(value.reloadMs) > 0))
-    && (value.ammoType === undefined || value.ammoType === "light" || value.ammoType === "rifle")
+    && (value.ammoType === undefined || isAmmoType(value.ammoType))
   );
 }
 
@@ -194,7 +197,7 @@ function isItem(value: unknown): value is ItemInstance {
     (value.weaponStats === undefined || isWeaponStats(value.weaponStats)) &&
     (value.quantity === undefined || (Number.isInteger(value.quantity) && Number(value.quantity) >= 1 && Number(value.quantity) <= 60)) &&
     (value.maxQuantity === undefined || value.maxQuantity === 60) &&
-    (value.ammoType === undefined || value.ammoType === "light" || value.ammoType === "rifle") &&
+    (value.ammoType === undefined || isAmmoType(value.ammoType)) &&
     (value.medicalStats === undefined || isMedicalStats(value.medicalStats)) &&
     (value.armorStats === undefined || (value.tags.includes("armor") && isArmorStats(value.armorStats))) &&
     (value.repairStats === undefined || isRepairStats(value.repairStats))
