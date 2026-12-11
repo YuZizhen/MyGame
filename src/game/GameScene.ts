@@ -1,6 +1,7 @@
 import Phaser from "phaser";
 import { showBossShockwave, showImpact, showShot, showSweep } from "./CombatEffects";
 import { meleeLook, rangedLook } from "./WeaponAppearance";
+import { AXE_STUMBLE_MS, AXE_STUMBLE_RECOVERY_MS, enemyHitPose, stumbleSpeed, type EnemyHitReaction } from "./EnemyHitReaction";
 import { corruptionEffects, itemCorruption } from "./Corruption";
 import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
@@ -108,6 +109,9 @@ interface MobCombatState {
   telegraph?: Phaser.GameObjects.Arc;
   avoidanceDirection: 1 | -1;
   dead: boolean;
+  hitReaction?: EnemyHitReaction;
+  stumble?: { elapsed: number; direction: number };
+  canStumbleAt: number;
 }
 
 type MobState = MobCombatState & ({ isBoss: true } | { isBoss: false; patrol: MobPatrol });
@@ -1735,8 +1739,6 @@ export class GameScene extends Phaser.Scene {
     const textureSize = kind === "boss" ? 160 : kind === "brute" ? 80 : kind === "stalker" ? 64 : 56;
     sprite.setCircle(radius, textureSize / 2 - radius, textureSize / 2 - radius);
     this.enemyGroup.add(sprite);
-    attachActorArtwork(this, sprite);
-
     const mob: MobState = {
       sprite,
       kind,
@@ -1751,8 +1753,13 @@ export class GameScene extends Phaser.Scene {
       windupEndsAt: 0,
       avoidanceDirection: ((Math.floor(x / TILE_SIZE) + Math.floor(y / TILE_SIZE)) % 2 === 0 ? 1 : -1),
       dead: false,
+      canStumbleAt: 0,
       ...(patrol ? { isBoss: false, patrol } as const : { isBoss: true } as const),
     };
+    attachActorArtwork(this, sprite, () => {
+      const time = mob.stumble && mob.hitReaction ? mob.hitReaction.startedAt + mob.stumble.elapsed : this.time.now;
+      return enemyHitPose(mob.hitReaction, time, sprite.rotation);
+    });
     this.mobs.push(mob);
     return mob;
   }
@@ -2039,7 +2046,7 @@ export class GameScene extends Phaser.Scene {
       const critical = Math.random() < weaponStats.critChance;
       const baseDamage = mob.isBoss ? weaponStats.damage * (5 / 6) : weaponStats.damage;
       showImpact(this, mob.sprite, targetAngle, critical ? "critical" : axe ? "axe-hit" : "hit");
-      this.damageMob(mob, Math.round(baseDamage * (critical ? 1.5 : 1)), critical);
+      this.damageMob(mob, Math.round(baseDamage * (critical ? 1.5 : 1)), critical, { direction: targetAngle, axe });
       hit = true;
       criticalHit ||= critical;
     }
@@ -2089,7 +2096,7 @@ export class GameScene extends Phaser.Scene {
       const direction = Phaser.Math.Angle.Between(this.player.x, this.player.y, end.x, end.y);
       showImpact(this, target.mob.sprite, direction, critical ? "critical" : "hit");
       this.game.events.emit("audio:event", critical ? "combat.critical" : "combat.ranged.hit");
-      this.damageMob(target.mob, Math.round(stats.damage * (critical ? 1.5 : 1)), critical);
+      this.damageMob(target.mob, Math.round(stats.damage * (critical ? 1.5 : 1)), critical, { direction });
     } else if (wall) {
       showImpact(this, wall, this.facing + Math.PI, "stone");
       this.game.events.emit("audio:event", "combat.shot.wall");
@@ -2180,7 +2187,7 @@ export class GameScene extends Phaser.Scene {
       : this.loadout.weapon?.weaponStats ?? STARTER_WEAPON_STATS;
   }
 
-  private damageMob(mob: MobState, amount: number, critical = false): void {
+  private damageMob(mob: MobState, amount: number, critical = false, hit?: { direction: number; axe?: boolean }): void {
     if (mob.dead) return;
     if (!mob.isBoss) this.applyMobCorruption(mob);
     mob.hp = Math.max(0, mob.hp - amount);
@@ -2191,11 +2198,48 @@ export class GameScene extends Phaser.Scene {
     this.showFloatingText(mob.sprite.x, mob.sprite.y - 34, critical ? `${amount}!` : String(amount), critical ? "#fff0a2" : "#f1c37b");
 
     if (mob.hp <= 0) this.killMob(mob);
+    else if (hit) this.reactToMobHit(mob, hit.direction, Boolean(hit.axe));
+  }
+
+  private reactToMobHit(mob: MobState, direction: number, axe: boolean): void {
+    if (mob.stumble) return;
+    const time = this.time.now;
+    const ordinary = !mob.isBoss && mob.kind !== "brute";
+    const staggered = axe && ordinary && time >= mob.canStumbleAt;
+    const kind = staggered ? "stumble" : mob.isBoss ? "boss" : ordinary ? "flinch" : "brace";
+    mob.hitReaction = { kind, startedAt: time, direction };
+    if (!staggered) return;
+    mob.stumble = { elapsed: 0, direction };
+    this.cancelMobWindup(mob);
+    const speed = stumbleSpeed(0);
+    mob.sprite.setVelocity(Math.cos(direction) * speed, Math.sin(direction) * speed);
+  }
+
+  private updateMobStumble(mob: MobState, time: number): boolean {
+    const stumble = mob.stumble;
+    if (!stumble) return false;
+    // Match the physics clock even when a slow frame advances scene time faster than the body.
+    if (time !== mob.hitReaction?.startedAt) {
+      const world = this.physics.world;
+      stumble.elapsed += world.stepsLastFrame * 1000 / world.fps;
+    }
+    if (stumble.elapsed >= AXE_STUMBLE_MS) {
+      mob.stumble = undefined;
+      mob.canStumbleAt = time + AXE_STUMBLE_RECOVERY_MS;
+      mob.nextAttackAt = Math.max(mob.nextAttackAt, time + 110);
+      mob.sprite.setVelocity(0, 0);
+      return false;
+    }
+    // Push through the existing Arcade body so the enemy can't recoil through solid terrain.
+    const speed = stumbleSpeed(stumble.elapsed);
+    mob.sprite.setVelocity(Math.cos(stumble.direction) * speed, Math.sin(stumble.direction) * speed);
+    return true;
   }
 
   private killMob(mob: MobState): void {
     if (mob.dead) return;
     mob.dead = true;
+    mob.stumble = undefined;
     this.cancelMobWindup(mob);
     mob.sprite.setVelocity(0, 0);
     mob.sprite.disableBody(true, false);
@@ -2232,6 +2276,7 @@ export class GameScene extends Phaser.Scene {
     for (const mob of this.mobs) {
       if (mob.dead || !mob.sprite.active) continue;
       mob.sprite.setDepth(mob.sprite.y);
+      if (this.updateMobStumble(mob, time)) continue;
 
       if (mob.isBoss) {
         if (this.bossEncounterActive) this.updateBoss(mob, time);

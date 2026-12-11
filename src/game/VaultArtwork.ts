@@ -192,19 +192,30 @@ function drawCutout(
   }
 }
 
-export function attachActorArtwork(scene: Phaser.Scene, sprite: Phaser.Physics.Arcade.Sprite): void {
+export interface ActorHitPose {
+  x: number;
+  y: number;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+}
+
+export function attachActorArtwork(
+  scene: Phaser.Scene, sprite: Phaser.Physics.Arcade.Sprite, hitPose?: () => ActorHitPose | undefined,
+): void {
   const key = `${sprite.texture.key}-artwork`;
   if (!scene.textures.exists(key)) return;
   // Keep the existing physics sprite and its dimensions. Only the render image uses the larger texture.
   sprite.cameraFilter = 0x7fffffff;
   const artwork = scene.add.image(sprite.x, sprite.y, key).setName(key);
   const sync = (): void => {
+    const hit = hitPose?.();
     artwork
       .setVisible(sprite.visible)
-      .setPosition(sprite.x, sprite.y)
-      .setRotation(sprite.rotation)
+      .setPosition(sprite.x + (hit?.x ?? 0), sprite.y + (hit?.y ?? 0))
+      .setRotation(sprite.rotation + (hit?.rotation ?? 0))
       .setAlpha(sprite.alpha)
-      .setDisplaySize(sprite.displayWidth, sprite.displayHeight);
+      .setDisplaySize(sprite.displayWidth * (hit?.scaleX ?? 1), sprite.displayHeight * (hit?.scaleY ?? 1));
     if (artwork.depth !== sprite.depth) artwork.setDepth(sprite.depth);
     if (artwork.tintTopLeft !== sprite.tintTopLeft) artwork.setTint(sprite.tintTopLeft);
   };

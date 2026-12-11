@@ -1576,6 +1576,99 @@ try {
     return run.hp < 100 && !run.lootPanelOpen && window.__qaArmorImpact;
   }, undefined, { timeout: 8_000 });
 
+  await page.goto(`${BASE_URL}/?qa=chest`);
+  await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+  const stagger = await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const { id: roomId, centerX, centerY } = run.dungeon.startRoom;
+    const x = (centerX + 0.5) * 64;
+    const y = (centerY + 0.5) * 64;
+    for (const mob of run.mobs) {
+      if (mob.isBoss || mob.dead) continue;
+      mob.dead = true;
+      mob.sprite.disableBody(true, true);
+    }
+    run.player.body.reset(x, y);
+    const dummy = run.spawnMob("scavenger", x + 65, y, {
+      roomId, home: { x: x + 65, y }, chestId: "qa-stagger", trail: [], returning: false,
+    });
+    const stats = { kind: "melee", damage: 2, attackIntervalMs: 520, critChance: 0 };
+    const sword = run.loadout.weapon;
+    const attack = (weapon) => {
+      run.facing = 0;
+      run.attackReadyAt = 0;
+      run.loadout.weapon = { ...weapon, weaponStats: stats };
+      run.performMeleeAttack(run.time.now, stats);
+    };
+    const axe = { ...sword, definitionId: "breach_axe", icon: "axe" };
+    dummy.windupEndsAt = run.time.now + 600;
+    run.showEnemyTelegraph(dummy);
+    attack(sword);
+    const swordKeepsWindup = dummy.windupEndsAt > 0 && dummy.telegraph && !dummy.stumble;
+    attack(axe);
+    const axeCancelsWindup = dummy.windupEndsAt === 0 && !dummy.telegraph && dummy.hitReaction?.kind === "stumble";
+    const firstStumble = dummy.stumble;
+    attack(axe);
+    const noRestart = firstStumble === dummy.stumble;
+    const startX = dummy.sprite.x;
+    const trace = window.__qaStagger = { maxPush: 0, recovered: false, done: false };
+    const trackPush = () => {
+      trace.maxPush = Math.max(trace.maxPush, dummy.sprite.x - startX);
+      if (dummy.stumble) return;
+      const hp = dummy.hp;
+      attack(axe);
+      trace.recovered = dummy.hp === hp - stats.damage && !dummy.stumble;
+      trace.done = true;
+      run.events.off("postupdate", trackPush);
+    };
+    run.events.on("postupdate", trackPush);
+    return { swordKeepsWindup: Boolean(swordKeepsWindup), axeCancelsWindup, noRestart };
+  });
+  assert(stagger.swordKeepsWindup && stagger.axeCancelsWindup && stagger.noRestart,
+    `Ordinary enemy hit reaction: ${JSON.stringify(stagger)}`);
+  await page.waitForFunction(() => window.__qaStagger.done);
+  const staggerTrace = await page.evaluate(() => window.__qaStagger);
+  assert(staggerTrace.maxPush > 9 && staggerTrace.maxPush < 38 && staggerTrace.recovered,
+    `Axe push distance or stagger recovery was incorrect: ${JSON.stringify(staggerTrace)}`);
+
+  const heavyResistance = await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const { x, y } = run.player;
+    const ordinary = run.mobs.find((mob) => mob.patrol?.chestId === "qa-stagger");
+    ordinary.dead = true;
+    ordinary.sprite.disableBody(true, true);
+    const brute = run.spawnMob("brute", x + 87, y, {
+      roomId: run.dungeon.startRoom.id, home: { x: x + 87, y }, chestId: "qa-brace", trail: [], returning: false,
+    });
+    brute.windupEndsAt = run.time.now + 590;
+    brute.nextAttackAt = run.time.now + 2_000;
+    run.showEnemyTelegraph(brute);
+    const bruteWindup = brute.windupEndsAt;
+    const boss = run.boss;
+    boss.sprite.body.reset(x + 137, y - 73);
+    run.bossEncounterActive = true;
+    run.startBossCharge(boss);
+    const bossWindup = run.bossBusyUntil;
+    const bossHp = boss.hp;
+    const bruteHp = brute.hp;
+    run.facing = 0;
+    run.attackReadyAt = 0;
+    run.performMeleeAttack(run.time.now, run.loadout.weapon.weaponStats);
+    const trace = window.__qaHeavyAttacks = { bossCharged: false, bruteFinished: false };
+    const trackAttack = () => {
+      trace.bossCharged ||= run.bossChargingUntil > run.time.now;
+      trace.bruteFinished ||= brute.windupEndsAt === 0;
+      if (trace.bossCharged && trace.bruteFinished) run.events.off("postupdate", trackAttack);
+    };
+    run.events.on("postupdate", trackAttack);
+    return {
+      elite: brute.hp < bruteHp && brute.hitReaction?.kind === "brace" && brute.windupEndsAt === bruteWindup && !brute.stumble,
+      boss: boss.hp < bossHp && boss.hitReaction?.kind === "boss" && run.bossBusyUntil === bossWindup && !boss.stumble,
+    };
+  });
+  assert(heavyResistance.elite && heavyResistance.boss, `Heavy enemies lost their attack on hit: ${JSON.stringify(heavyResistance)}`);
+  await page.waitForFunction(() => window.__qaHeavyAttacks.bossCharged && window.__qaHeavyAttacks.bruteFinished);
+
   if (artworkPreviewDirectory) {
     await page.goto(`${BASE_URL}/?qa=chest`);
     await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
