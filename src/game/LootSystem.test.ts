@@ -48,17 +48,24 @@ describe("generateChestLoot", () => {
     expect(advanced.some((item) => item.templateId === "corrupt_tablet")).toBe(true);
   });
 
-  it("guarantees one 2x3 red idol as the first boss reward", () => {
-    const loot = generateChestLoot("boss_chest", "boss", 42, 100);
-
-    expect(loot[0]).toMatchObject({
+  it("can roll zero or one exclusive 2x3 idol, with better odds at higher corruption", () => {
+    const collect = (corruption: number) => Array.from({ length: 800 }, (_, seed) =>
+      generateChestLoot("boss_chest", "boss", seed, corruption).filter((item) => item.rarity === "red"));
+    const baseline = collect(0);
+    const boosted = collect(100);
+    for (const chests of [baseline, boosted]) {
+      expect(new Set(chests.map((items) => items.length))).toEqual(new Set([0, 1]));
+    }
+    expect(boosted.filter((items) => items.length > 0).length).toBeGreaterThan(baseline.filter((items) => items.length > 0).length);
+    const idols = [...baseline.flat(), ...boosted.flat()];
+    expect(idols[0]).toMatchObject({
       templateId: "warden_idol",
       rarity: "red",
       width: 2,
       height: 3,
       tags: ["red_cargo", "valuable"],
     });
-    expect(loot.filter((item) => item.rarity === "red")).toHaveLength(1);
+    expect(idols.every((item) => item.templateId === "warden_idol")).toBe(true);
   });
 
   it("always supplies timed healing in medical chests at any corruption", () => {

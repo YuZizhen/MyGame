@@ -934,6 +934,28 @@ try {
     return scene?.bossDefeated === true;
   });
   await page.waitForTimeout(1_000);
+  await page.evaluate(() => {
+    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const vault = scene.chests.find((chest) => chest.type === "boss");
+    scene.rollChestContents(vault, 0, 42);
+    scene.player.body.reset(vault.container.x - 75, vault.container.y + 16);
+  });
+  await page.waitForFunction(() => {
+    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
+    return hud.chestOddsText.visible && hud.chestOddsText.text.includes("有机会获得赤红雕像");
+  });
+  await page.keyboard.down("e");
+  try {
+    await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.type === "boss");
+  } finally {
+    await page.keyboard.up("e");
+  }
+  assert(await page.evaluate(() => {
+    const { loot } = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
+    return loot.length >= 5 && loot.every((item) => item.rarity !== "red");
+  }), "The Warden vault could not offer a valid reward without red cargo");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
   await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("GameScene").openExtractionPanel());
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").extractionPanelOpen === true);
   assert(

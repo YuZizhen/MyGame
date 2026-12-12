@@ -65,7 +65,7 @@ const ADVANCED_CARGO: readonly LootTemplate[] = [
   ...COMMON_CARGO.filter((item) => item.baseValue >= 28),
 ];
 
-const BOSS_RED_TEMPLATE: LootTemplate = {
+const WARDEN_IDOL: LootTemplate = {
   id: "warden_idol",
   name: "守门人赤红雕像",
   width: 2,
@@ -86,7 +86,7 @@ const CHEST_TABLES = {
   medical: { min: 1, max: 2, red: [0, 0], rare: [0, 0], magic: [0, 0] },
   reliquary: { min: 3, max: 5, red: [0.008, 0.04], rare: [0.10, 0.19], magic: [0.46, 0.52] },
   hidden: { min: 3, max: 6, red: [0.015, 0.075], rare: [0.17, 0.30], magic: [0.50, 0.55] },
-  boss: { min: 5, max: 7, red: [0, 0], rare: [0.28, 0.40], magic: [0.62, 0.56] },
+  boss: { min: 5, max: 7, red: [0.035, 0.085], rare: [0.28, 0.40], magic: [0.55, 0.46] },
 } as const;
 
 function seededValue(seed: number): number {
@@ -176,16 +176,22 @@ export function generateChestLoot(chestId: string, type: ChestType, seed: number
   }
 
   const count = min + Math.floor(seededValue(seed * 23 + 911) * (max - min + 1));
+  let idolRolled = false;
   return Array.from({ length: count }, (_, index) => {
     const templateRoll = seededValue(seed * 41 + index * 97 + 13);
     if (type === "medical") return makeItem(MEDICAL_TEMPLATES[templateRoll < 0.78 ? 0 : 1], index, "common");
-    if (type === "boss" && index === 0) return makeItem(BOSS_RED_TEMPLATE, index, "red");
-    const rarity = rollRarity(seededValue(seed * 67 + index * 131), odds);
-    if (rarity === "red") return makeItem(pickTemplate(RED_CARGO, templateRoll), index, rarity);
+    const rolledRarity = rollRarity(seededValue(seed * 67 + index * 131), odds);
+    if (rolledRarity === "red") {
+      if (type !== "boss") return makeItem(pickTemplate(RED_CARGO, templateRoll), index, "red");
+      if (!idolRolled) {
+        idolRolled = true;
+        return makeItem(WARDEN_IDOL, index, "red");
+      }
+    }
     const pool = type === "common" ? COMMON_CARGO : type === "boss"
       ? (seededValue(seed * 283 + index * 239 + 151) < 0.16 ? RELIC_TEMPLATES : TEMPLATES)
       : ADVANCED_CARGO;
-    return makeItem(pickTemplate(pool, templateRoll), index, rarity);
+    return makeItem(pickTemplate(pool, templateRoll), index, rolledRarity === "red" ? "rare" : rolledRarity);
   });
 }
 

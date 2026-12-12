@@ -6,7 +6,7 @@ export const CHEST_DETAILS = {
   medical: { name: "医疗箱", hint: "保底治疗物资 · 品质不受腐化影响", accent: 0xfb827e, searchMs: 1000 },
   reliquary: { name: "高级藏品箱", hint: "高价值藏品", accent: 0xefc26e, searchMs: 2000 },
   hidden: { name: "隐藏藏品箱", hint: "隐藏的高价值藏品", accent: 0xc68ff0, searchMs: 2800 },
-  boss: { name: "守门人宝库", hint: "保底赤红雕像", accent: 0xffca81, searchMs: 1800 },
+  boss: { name: "守门人宝库", hint: "高品质战利品 · 有机会获得赤红雕像", accent: 0xffca81, searchMs: 1800 },
 } as const satisfies Record<ChestType, { name: string; hint: string; accent: number; searchMs: number }>;
 
 // Keep the existing spawn order so offsets within each room stay fixed.
