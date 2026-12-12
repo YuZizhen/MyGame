@@ -14,6 +14,7 @@ import {
   listContainerItems,
   loadoutCorruption,
   moveStoredItemToPosition,
+  pocketLayoutBounds,
   rotatedSize,
   weaponSlotFor,
   weaponDamagePerSecond,
@@ -1267,13 +1268,7 @@ export class HudScene extends Phaser.Scene {
   ): void {
     if (container.kind !== "rig" && container.kind !== "backpack") return;
     const containerSlot = container.kind;
-    const bounds = container.pockets.reduce(
-      (current, pocket) => ({
-        width: Math.max(current.width, pocket.definition.offsetX + pocket.definition.width),
-        height: Math.max(current.height, pocket.definition.offsetY + pocket.definition.height),
-      }),
-      { width: 1, height: 1 },
-    );
+    const bounds = pocketLayoutBounds(container.pockets.map((pocket) => pocket.definition));
     const portrait = addInventoryIcon(this, containerSlot, originX + 13, originY - 13, 25, 24, 103);
     if (portrait) this.lootObjects.push(portrait);
     const heading = this.add

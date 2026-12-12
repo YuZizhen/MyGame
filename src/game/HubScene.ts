@@ -4,7 +4,7 @@ import { VAULT_ART } from "./VaultArtwork";
 import { quoteWorkshopRepair } from "../domain/armor";
 import { formatAmmo } from "../domain/relicWeapons";
 import { CONTAINER_OPTIONS, containerCapacity, containerDefinition, containerUsedCells, createEmptyContainer,
-  itemCurrentValue, weaponDamagePerSecond, weaponSlotFor, type ItemInstance, type ItemRarity, type StoredContainerSlot } from "../domain/loadout";
+  itemCurrentValue, pocketLayoutBounds, weaponDamagePerSecond, weaponSlotFor, type ItemInstance, type ItemRarity, type StoredContainerSlot } from "../domain/loadout";
 import {
   MARKET_CATALOG,
   commitContainerChoice,
@@ -407,23 +407,27 @@ export class HubScene extends Phaser.Scene {
         card.on(Phaser.Input.Events.POINTER_DOWN, () => this.equipContainer(kind, definition.id));
       }
       this.objects.push(card);
-      const [grid] = definition.pockets;
       const capacity = containerCapacity(createEmptyContainer(definition, definition.id));
       this.addText(x + 13, y + 13, definition.name, { fontSize: "15px", fontStyle: "bold", color: "#e3e8e9" });
-      this.addText(x + 13, y + 39, `${grid.width}×${grid.height} · ${capacity} 格`, { fontSize: "12px", color: "#9aa6aa" });
-      const cell = kind === "rig" ? 18 : 14;
-      const left = x + (178 - grid.width * cell) / 2;
-      const top = y + 57 + (112 - grid.height * cell) / 2;
+      this.addText(x + 13, y + 39, `${capacity} 格 · ${definition.pockets.length} 个隔舱`, { fontSize: "12px", color: "#9aa6aa" });
+      const sizes = definition.pockets.map(({ width, height, mask }) => `${width}×${height}${mask ? "折角" : ""}`);
+      this.addText(x + 13, y + 57, sizes.join(" / "), { fontSize: "11px", color: "#7d9098" });
+      const bounds = pocketLayoutBounds(definition.pockets);
+      const cell = kind === "rig" ? 17 : 10.5;
+      const left = x + (178 - bounds.width * cell) / 2;
+      const top = y + 74 + (96 - bounds.height * cell) / 2;
       const artwork = this.add.graphics().setDepth(5);
       artwork.fillStyle(kind === "rig" ? 0x685039 : 0x284751, 0.88);
       artwork.lineStyle(1, kind === "rig" ? 0xc59b65 : 0x6da8b4, 0.8);
-      for (let row = 0; row < grid.height; row++) {
-        for (let column = 0; column < grid.width; column++) {
-          if (grid.mask && !grid.mask[row]?.[column]) continue;
-          const cellX = left + column * cell;
-          const cellY = top + row * cell;
-          artwork.fillRoundedRect(cellX, cellY, cell - 2, cell - 2, 2);
-          artwork.strokeRoundedRect(cellX, cellY, cell - 2, cell - 2, 2);
+      for (const pocket of definition.pockets) {
+        for (let row = 0; row < pocket.height; row++) {
+          for (let column = 0; column < pocket.width; column++) {
+            if (pocket.mask && !pocket.mask[row]?.[column]) continue;
+            const cellX = left + (pocket.offsetX + column) * cell;
+            const cellY = top + (pocket.offsetY + row) * cell;
+            artwork.fillRoundedRect(cellX, cellY, cell - 2, cell - 2, 2);
+            artwork.strokeRoundedRect(cellX, cellY, cell - 2, cell - 2, 2);
+          }
         }
       }
       this.objects.push(artwork);
@@ -432,8 +436,8 @@ export class HubScene extends Phaser.Scene {
       }).setOrigin(0.5);
     });
     const rule = kind === "rig" ? "丢包撤离可带走胸挂和其中的物资。" : "丢包撤离会放弃背包和其中的物资。";
-    this.addText(684, 560, rule, { fontSize: "13px", color: "#aeb8bb" });
-    if (this.notice) this.addText(684, 595, this.notice, { fontSize: "13px", color: "#e4b45e", wordWrap: { width: 548 } });
+    this.addText(684, 554, `物品须完整放入同一隔舱，可旋转摆放。\n${rule}`, { fontSize: "13px", color: "#aeb8bb", lineSpacing: 5 });
+    if (this.notice) this.addText(684, 604, this.notice, { fontSize: "13px", color: "#e4b45e", wordWrap: { width: 548 } });
   }
 
   private equipContainer(kind: StoredContainerSlot, id: string): void {

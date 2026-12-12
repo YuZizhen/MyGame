@@ -1397,7 +1397,7 @@ export class GameScene extends Phaser.Scene {
     const itemInstance = this.toItemInstance(item);
     const placement = autoPlaceItem(container, itemInstance);
     if (!placement.ok) {
-      this.showLoadoutMessage(`${label}空间不足 · 需要 ${item.width}×${item.height} 格`);
+      this.showLoadoutMessage(`${label}没有能放下 ${item.width}×${item.height} 物品的空隔舱空间`);
       this.game.events.emit("audio:event", "loot.item.pickup_failed");
       return;
     }
@@ -1567,7 +1567,7 @@ export class GameScene extends Phaser.Scene {
           ? "该物品不能装备为武器"
           : result.error === "container_missing"
             ? "缺少目标容器"
-            : "目标容器没有足够的空格",
+            : "目标容器没有合适的隔舱空间",
       );
       this.game.events.emit("audio:event", "inventory.item.reject");
       return;

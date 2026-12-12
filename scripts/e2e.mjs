@@ -255,9 +255,11 @@ try {
   assert(await page.evaluate(() => {
     const { rig, backpack, rangedWeapon } = window.__ASHEN_GAME__.scene.getScene("GameScene").loadout;
     const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
-    const capacity = (container) => container.pockets[0].definition.mask.flat().filter(Boolean).length;
+    const capacity = (container) => container.pockets.reduce((count, { definition }) =>
+      count + (definition.mask?.flat().filter(Boolean).length ?? definition.width * definition.height), 0);
     return rig.definitionId === "rig_patrol" && capacity(rig) === 14
       && backpack.definitionId === "backpack_mountain" && capacity(backpack) === 44
+      && rig.pockets.length === 3 && backpack.pockets.length === 3
       && profile.activeRun.containerChoice?.rig === rig.definitionId && profile.activeRun.containerChoice?.backpack === backpack.definitionId
       && rangedWeapon?.definitionId === "service_pistol";
   }), "The container choices and prepared weapon did not carry from the hub into the raid");
@@ -746,7 +748,9 @@ try {
     const hud = game.scene.getScene("HudScene");
     const [grid] = scene.loadout.rig.pockets;
     const cargo = grid.placements.find(({ item }) => item.id === `${scene.runId}:${largeId}`)?.item;
-    return scene.loadout.rig.pockets.length === 1 && grid.definition.width === 3 && grid.definition.height === 3
+    const [main, side] = hud.loadoutDropZones.filter((zone) => zone.container === "rig");
+    return scene.loadout.rig.pockets.length === 2 && grid.definition.width === 2 && grid.definition.height === 3
+      && main.x + main.width * main.cell < side.x
       && cargo?.width === 2 && cargo.height === 3 && cargo.tags.includes("red_cargo")
       && !scene.activeLootChest.loot.some((item) => item.id === largeId)
       && hud.lootObjects.some((object) => object.text === "6/9");
@@ -1080,14 +1084,15 @@ try {
     scene.openInventoryPanel();
   });
   const dragSetup = await page.evaluate(() => {
-    const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const game = window.__ASHEN_GAME__;
+    const scene = game.scene.getScene("GameScene");
     const placement = scene.loadout.backpack.pockets[0].placements[0];
     const originalSize = { width: placement.item.width, height: placement.item.height };
     Object.assign(placement.item, { width: 2, height: 2 });
     scene.emitLootState();
-    const cell = 46;
-    const originX = 800;
-    const originY = 282;
+    const zones = game.scene.getScene("HudScene").loadoutDropZones;
+    const { x: originX, y: originY, cell, height } = zones.find((zone) => zone.container === "backpack" && zone.pocketId === "main");
+    const front = zones.find((zone) => zone.container === "backpack" && zone.pocketId === "front");
     const bounds = document.querySelector("canvas").getBoundingClientRect();
     const screenPoint = (x, y) => ({
       x: bounds.left + (x / 1280) * bounds.width,
@@ -1095,23 +1100,33 @@ try {
     });
     const start = screenPoint(originX + (placement.x + 1.4) * cell, originY + (placement.y + 1.4) * cell);
     const end = screenPoint(originX + 4.65 * cell, originY + 3.6 * cell);
+    const gap = screenPoint(originX + 1.4 * cell, (originY + height * cell + front.y) / 2);
     return {
       itemId: placement.item.id,
       startX: start.x,
       startY: start.y,
       endX: end.x,
       endY: end.y,
+      gap,
+      cell,
+      snapX: originX + 3 * cell,
+      snapY: originY + 2 * cell,
       originalSize,
     };
   });
   await page.mouse.move(dragSetup.startX, dragSetup.startY);
   await page.mouse.down();
-  await page.mouse.move(dragSetup.endX, dragSetup.endY, { steps: 8 });
+  await page.mouse.move(dragSetup.gap.x, dragSetup.gap.y, { steps: 8 });
   await page.waitForFunction((itemId) => {
     const item = window.__ASHEN_GAME__.scene.getScene("HudScene").children.getByName(`loadout-item:${itemId}`);
-    return item.depth === 130 && item.x === 800 + 3 * 46 && item.y === 282 + 2 * 46
-      && item.displayWidth === 88 && item.displayHeight === 88 && item.strokeColor === 0x62d48c;
-  }, dragSetup.itemId, { timeout: 3_000 });
+    return item.depth === 130 && item.strokeColor === 0xd7675f;
+  }, dragSetup.itemId);
+  await page.mouse.move(dragSetup.endX, dragSetup.endY, { steps: 8 });
+  await page.waitForFunction(({ itemId, cell, snapX, snapY }) => {
+    const item = window.__ASHEN_GAME__.scene.getScene("HudScene").children.getByName(`loadout-item:${itemId}`);
+    return item.depth === 130 && item.x === snapX && item.y === snapY
+      && item.displayWidth === cell * 2 - 4 && item.displayHeight === cell * 2 - 4 && item.strokeColor === 0x62d48c;
+  }, dragSetup, { timeout: 3_000 });
   await page.mouse.up();
   try {
     await page.waitForFunction(
@@ -1144,7 +1159,7 @@ try {
     Object.assign(placement.item, originalSize);
     scene.emitLootState();
   }, dragSetup);
-  await clickGamePoint(800 + 3.5 * 46, 282 + 2.5 * 46);
+  await clickGamePoint(dragSetup.snapX + dragSetup.cell / 2, dragSetup.snapY + dragSetup.cell / 2);
   await clickHudLabel(page, "移入胸挂");
   await page.waitForFunction(
     (itemId) => {
@@ -1168,10 +1183,11 @@ try {
     scene.cancelLootItemSearch();
     scene.openInventoryPanel();
     const placement = scene.loadout.backpack.pockets[0].placements[0];
+    const visual = game.scene.getScene("HudScene").children.getByName(`loadout-item:${placement.item.id}`);
     const canvasBounds = game.canvas.getBoundingClientRect();
     return {
-      x: canvasBounds.left + ((800 + (placement.x + 0.5) * 46) / 1280) * canvasBounds.width,
-      y: canvasBounds.top + ((282 + (placement.y + 0.5) * 46) / 720) * canvasBounds.height,
+      x: canvasBounds.left + ((visual.x + visual.width / 2) / 1280) * canvasBounds.width,
+      y: canvasBounds.top + ((visual.y + visual.height / 2) / 720) * canvasBounds.height,
       itemId: placement.item.id,
     };
   });

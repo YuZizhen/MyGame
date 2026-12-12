@@ -3,7 +3,7 @@
 ## Terminology
 
 - **Weapon slot**: an equipped slot outside every storage container. It only accepts weapon-tagged items.
-- **Rig** · A smaller retained container with one continuous grid. Any item category can use available cells, including red cargo.
+- **Rig** · A smaller retained container with independent compartments. Any item category can use a compartment that fits the item footprint, including red cargo.
 - **Backpack**: a larger loot container made of independent pockets or a large main compartment. Drop-pack extraction leaves the backpack and all of its contents behind.
 - **Pocket**: an isolated placement region. An item may never cross from one pocket into another, even when the combined free-cell count would be sufficient.
 
@@ -21,23 +21,25 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 
 ## 可选胸挂与背包
 
-在战前配装点击当前胸挂或背包，可预览网格并自由切换。突击胸挂和远征背包是默认组合，各型号都采用通用格，依靠尺寸、旋转和可用格判断是否放得下。切换前会检查整备物品是否能全部放入新组合。出战使用开始行动时锁定的组合，旧存档自动沿用默认组合。
+在战前配装点击当前胸挂或背包，可预览隔舱并自由切换。突击胸挂和远征背包是默认组合。每件物资必须完整放入同一个通用隔舱，可旋转摆放。切换前会检查整备物品是否适配新组合。出战使用开始行动时锁定的容器配置，已有存档沿用型号选择，各型号采用新的隔舱布局。
 
 | 胸挂 | 格数 | 格式 |
 | --- | ---: | --- |
-| 侦察胸挂 | 6 | 2×3 竖格 |
-| 突击胸挂 | 9 | 3×3 方格 |
-| 横式胸挂 | 10 | 5×2 横格 |
-| 重型胸挂 | 12 | 4×3 横格 |
-| 巡防胸挂 | 14 | 4×4 去掉右上、左下两角 |
+| 侦察胸挂 | 6 | 2×2 + 1×2 |
+| 突击胸挂 | 9 | 2×3 + 1×3 |
+| 横式胸挂 | 10 | 4×2 + 2×1 |
+| 重型胸挂 | 12 | 3×3 + 3×1 |
+| 巡防胸挂 | 14 | L 形主舱 7 格 + 2×3 + 1×1 |
 
 | 背包 | 格数 | 格式 |
 | --- | ---: | --- |
-| 随行背包 | 20 | 4×5 竖格 |
-| 轻型背包 | 25 | 5×5 方格 |
-| 运输背包 | 32 | 8×4 宽格 |
-| 远征背包 | 42 | 7×6 横格 |
-| 山地背包 | 44 | 6×8 去掉四角 |
+| 随行背包 | 20 | 3×4 + 2×3 + 1×2 |
+| 轻型背包 | 25 | 4×4 + 3×2 + 1×3 |
+| 运输背包 | 32 | 6×3 + 3×4 + 2×1 |
+| 远征背包 | 42 | 7×5 + 3×2 + 1×1 |
+| 山地背包 | 44 | L 形主仓 32 格 + 4×2 + 2×2 |
+
+侦察胸挂的总容量是 6 格，两个隔舱都放不下 2×3 红货。横式胸挂的主舱可以横向放入同一件红货。山地背包适合同时装多件物资，远征背包的主仓适合更宽的单件战利品。
 
 ## MVP extraction rules
 
@@ -65,7 +67,7 @@ Death and insurance rules are intentionally separate from drop-pack extraction a
 - `1×2`: magazines, long medicine, compact weapons.
 - `2×1`: tools, helmets, horizontal valuables.
 - `2×2`: armor plates and large relics.
-- `2×3` · Red valuables occupy six cells in either grid.
+- `2×3` · Red valuables occupy six cells within a single compartment.
 
 ## UI contract
 

@@ -163,28 +163,42 @@ export const ASSAULT_RIG: ContainerDefinition = {
   id: "rig_assault",
   name: "突击胸挂",
   kind: "rig",
-  pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 3, height: 3, quickAccess: true }],
+  pockets: [
+    { id: "main", offsetX: 0, offsetY: 0, width: 2, height: 3, quickAccess: true },
+    { id: "side", offsetX: 3, offsetY: 0, width: 1, height: 3, quickAccess: true },
+  ],
 };
 
 export const HEAVY_RIG: ContainerDefinition = {
   id: "rig_heavy",
   name: "重型胸挂",
   kind: "rig",
-  pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 4, height: 3, quickAccess: true }],
+  pockets: [
+    { id: "main", offsetX: 0, offsetY: 0, width: 3, height: 3, quickAccess: true },
+    { id: "strip", offsetX: 0, offsetY: 4, width: 3, height: 1, quickAccess: true },
+  ],
 };
 
 export const LIGHT_BACKPACK: ContainerDefinition = {
   id: "backpack_light",
   name: "轻型背包",
   kind: "backpack",
-  pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 5, height: 5 }],
+  pockets: [
+    { id: "main", offsetX: 0, offsetY: 0, width: 4, height: 4 },
+    { id: "front", offsetX: 0, offsetY: 5, width: 3, height: 2 },
+    { id: "side", offsetX: 5, offsetY: 0, width: 1, height: 3 },
+  ],
 };
 
 export const EXPEDITION_BACKPACK: ContainerDefinition = {
   id: "backpack_expedition",
   name: "远征背包",
   kind: "backpack",
-  pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 7, height: 6 }],
+  pockets: [
+    { id: "main", offsetX: 0, offsetY: 0, width: 7, height: 5 },
+    { id: "front", offsetX: 0, offsetY: 6, width: 3, height: 2 },
+    { id: "utility", offsetX: 4, offsetY: 6, width: 1, height: 1 },
+  ],
 };
 
 export interface ContainerChoice {
@@ -194,30 +208,61 @@ export interface ContainerChoice {
 
 export const CONTAINER_OPTIONS: Record<StoredContainerSlot, readonly ContainerDefinition[]> = {
   rig: [
-    { id: "rig_scout", name: "侦察胸挂", kind: "rig", pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 2, height: 3, quickAccess: true }] },
+    { id: "rig_scout", name: "侦察胸挂", kind: "rig", pockets: [
+      { id: "main", offsetX: 0, offsetY: 0, width: 2, height: 2, quickAccess: true },
+      { id: "side", offsetX: 3, offsetY: 0, width: 1, height: 2, quickAccess: true },
+    ] },
     ASSAULT_RIG,
-    { id: "rig_belt", name: "横式胸挂", kind: "rig", pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 5, height: 2, quickAccess: true }] },
+    { id: "rig_belt", name: "横式胸挂", kind: "rig", pockets: [
+      { id: "main", offsetX: 0, offsetY: 0, width: 4, height: 2, quickAccess: true },
+      { id: "strip", offsetX: 1, offsetY: 3, width: 2, height: 1, quickAccess: true },
+    ] },
     HEAVY_RIG,
-    { id: "rig_patrol", name: "巡防胸挂", kind: "rig", pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 4, height: 4, quickAccess: true,
-      mask: [[true, true, true, false], [true, true, true, true], [true, true, true, true], [false, true, true, true]] }] },
+    { id: "rig_patrol", name: "巡防胸挂", kind: "rig", pockets: [
+      { id: "main", offsetX: 0, offsetY: 0, width: 3, height: 3, quickAccess: true,
+        mask: [[true, true, false], [true, true, false], [true, true, true]] },
+      { id: "side", offsetX: 4, offsetY: 0, width: 2, height: 3, quickAccess: true },
+      { id: "utility", offsetX: 0, offsetY: 4, width: 1, height: 1, quickAccess: true },
+    ] },
   ],
   backpack: [
-    { id: "backpack_trail", name: "随行背包", kind: "backpack", pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 4, height: 5 }] },
+    { id: "backpack_trail", name: "随行背包", kind: "backpack", pockets: [
+      { id: "main", offsetX: 0, offsetY: 0, width: 3, height: 4 },
+      { id: "side", offsetX: 4, offsetY: 0, width: 2, height: 3 },
+      { id: "utility", offsetX: 4, offsetY: 4, width: 1, height: 2 },
+    ] },
     LIGHT_BACKPACK,
-    { id: "backpack_transport", name: "运输背包", kind: "backpack", pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 8, height: 4 }] },
+    { id: "backpack_transport", name: "运输背包", kind: "backpack", pockets: [
+      { id: "main", offsetX: 0, offsetY: 0, width: 6, height: 3 },
+      { id: "side", offsetX: 7, offsetY: 0, width: 3, height: 4 },
+      { id: "strip", offsetX: 0, offsetY: 4, width: 2, height: 1 },
+    ] },
     EXPEDITION_BACKPACK,
-    { id: "backpack_mountain", name: "山地背包", kind: "backpack", pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 6, height: 8,
-      mask: [
-        [false, true, true, true, true, false],
-        ...Array.from({ length: 6 }, () => [true, true, true, true, true, true]),
-        [false, true, true, true, true, false],
-      ] }] },
+    { id: "backpack_mountain", name: "山地背包", kind: "backpack", pockets: [
+      { id: "main", offsetX: 0, offsetY: 0, width: 6, height: 6, mask: [
+        [true, true, true, true, true, true],
+        [true, true, true, true, true, true],
+        [true, true, true, true, true, true],
+        [true, true, true, true, true, true],
+        [true, true, true, true, false, false],
+        [true, true, true, true, false, false],
+      ] },
+      { id: "front", offsetX: 0, offsetY: 7, width: 4, height: 2 },
+      { id: "side", offsetX: 7, offsetY: 2, width: 2, height: 2 },
+    ] },
   ],
 };
 
 export function containerDefinition(kind: StoredContainerSlot, id?: string): ContainerDefinition {
   return CONTAINER_OPTIONS[kind].find((definition) => definition.id === id)
     ?? (kind === "rig" ? ASSAULT_RIG : EXPEDITION_BACKPACK);
+}
+
+export function pocketLayoutBounds(pockets: readonly PocketDefinition[]): { width: number; height: number } {
+  return pockets.reduce((bounds, pocket) => ({
+    width: Math.max(bounds.width, pocket.offsetX + pocket.width),
+    height: Math.max(bounds.height, pocket.offsetY + pocket.height),
+  }), { width: 1, height: 1 });
 }
 
 export function createEmptyContainer(definition: ContainerDefinition, id: string): ContainerState {
