@@ -235,7 +235,7 @@ try {
     await page.waitForFunction((kind) => {
       const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
       return hub.preparationContainer === kind
-        && hub.objects.filter((object) => object.name?.startsWith("container-option:")).length === (kind === "rig" ? 5 : 7);
+        && hub.objects.filter((object) => object.name?.startsWith("container-option:")).length === (kind === "rig" ? 6 : 8);
     }, kind);
     if (kind === "backpack") await saveArtworkPreview("ashen-backpack-tier-prices.png");
     const card = await page.evaluate((id) => {
@@ -263,7 +263,8 @@ try {
     return rig.definitionId === "rig_patrol" && capacity(rig) === 14
       && backpack.definitionId === "backpack_cargo" && capacity(backpack) === 42
       && rig.pockets.length === 3 && backpack.pockets.length === 1
-      && profile.credits === 1241 && !profile.ownedBackpackIds.includes("backpack_cargo") && profile.activeRun.paidBackpackId === "backpack_cargo"
+      && profile.credits === 1021 && !profile.ownedBackpackIds.includes("backpack_cargo") && profile.activeRun.paidBackpackId === "backpack_cargo"
+      && !profile.ownedRigIds.includes("rig_patrol") && profile.activeRun.paidRigId === "rig_patrol"
       && profile.activeRun.containerChoice?.rig === rig.definitionId && profile.activeRun.containerChoice?.backpack === backpack.definitionId
       && rangedWeapon?.definitionId === "service_pistol";
   }), "The container choices and prepared weapon did not carry from the hub into the raid");
@@ -622,9 +623,74 @@ try {
     const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
     return run.runState === "won" && !run.loadout.backpack && !profile.activeRun
-      && profile.containerChoice.backpack === "backpack_expedition" && !profile.ownedBackpackIds.includes("backpack_cargo")
-      && profile.credits === 1241;
+      && profile.containerChoice.backpack === null && !profile.ownedBackpackIds.includes("backpack_cargo")
+      && profile.containerChoice.rig === "rig_patrol" && profile.ownedRigIds.includes("rig_patrol") && profile.credits === 1021;
   });
+
+  await page.keyboard.press("r");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.isActive("HubScene"));
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return run.scene.isActive() && run.loadout?.rig.definitionId === "rig_patrol" && !run.loadout.backpack;
+  });
+  await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    run.invulnerableUntil = 0;
+    run.damagePlayer(1000, run.player.x, run.player.y);
+  });
+  await page.waitForFunction(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
+    return run.runState === "lost" && !profile.activeRun && !profile.ownedRigIds.includes("rig_patrol")
+      && profile.containerChoice.rig === "rig_basic" && profile.containerChoice.backpack === null;
+  });
+  await page.evaluate(() => {
+    const key = "ashen-vault.profile";
+    const profile = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify({ ...profile, credits: 0 }));
+  });
+  await page.keyboard.press("r");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.isActive("HubScene"));
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => {
+    const game = window.__ASHEN_GAME__;
+    const run = game.scene.getScene("GameScene");
+    return game.scene.isActive("HudScene") && run.loadout?.rig.definitionId === "rig_basic" && !run.loadout.backpack;
+  });
+  const salvageId = await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const chest = run.chests[0];
+    run.rollChestContents(chest);
+    const salvage = chest.loot[0];
+    Object.assign(salvage, { instanceId: "qa-free-rig-loot", width: 1, height: 1, value: 10 });
+    chest.loot = [salvage];
+    chest.revealedItemIds.add(salvage.id);
+    run.openChestPanel(chest);
+    return salvage.instanceId;
+  });
+  await page.keyboard.press("1");
+  await page.waitForFunction((id) => window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.rig.pockets
+    .some((pocket) => pocket.placements.some(({ item }) => item.id === id)), salvageId);
+  await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    run.closeLootPanel();
+    run.player.body.reset(run.dropPackExitPortal.x, run.dropPackExitPortal.y);
+  });
+  await page.keyboard.down("e");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HudScene").extractionObjects
+    .some((object) => object.text === "[1] 提前撤离"));
+  await page.keyboard.up("e");
+  await page.keyboard.press("1");
+  await page.waitForFunction((id) => {
+    const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
+    return profile.warehouse.some((item) => item.id === id) && profile.credits === 0
+      && profile.lastExtraction.droppedContainerIds.length === 0;
+  }, salvageId);
 
   await page.goto(`${BASE_URL}/?qa=chest`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));

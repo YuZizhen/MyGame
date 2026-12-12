@@ -160,10 +160,21 @@ export interface DiscardedItem {
   item: ItemInstance;
 }
 
+export const BASIC_RIG: ContainerDefinition = {
+  id: "rig_basic",
+  name: "简易胸挂",
+  kind: "rig",
+  pockets: [
+    { id: "main", offsetX: 0, offsetY: 0, width: 2, height: 2, quickAccess: true },
+    { id: "utility", offsetX: 3, offsetY: 0, width: 1, height: 1, quickAccess: true },
+  ],
+};
+
 export const ASSAULT_RIG: ContainerDefinition = {
   id: "rig_assault",
   name: "突击胸挂",
   kind: "rig",
+  purchasePrice: 85,
   pockets: [
     { id: "main", offsetX: 0, offsetY: 0, width: 2, height: 3, quickAccess: true },
     { id: "side", offsetX: 3, offsetY: 0, width: 1, height: 3, quickAccess: true },
@@ -174,6 +185,7 @@ export const HEAVY_RIG: ContainerDefinition = {
   id: "rig_heavy",
   name: "重型胸挂",
   kind: "rig",
+  purchasePrice: 155,
   pockets: [
     { id: "main", offsetX: 0, offsetY: 0, width: 3, height: 3, quickAccess: true },
     { id: "strip", offsetX: 0, offsetY: 4, width: 3, height: 1, quickAccess: true },
@@ -184,6 +196,7 @@ export const LIGHT_BACKPACK: ContainerDefinition = {
   id: "backpack_light",
   name: "轻型背包",
   kind: "backpack",
+  purchasePrice: 90,
   pockets: [
     { id: "main", offsetX: 0, offsetY: 0, width: 4, height: 4 },
     { id: "front", offsetX: 0, offsetY: 5, width: 3, height: 2 },
@@ -195,6 +208,7 @@ export const EXPEDITION_BACKPACK: ContainerDefinition = {
   id: "backpack_expedition",
   name: "远征背包",
   kind: "backpack",
+  purchasePrice: 180,
   pockets: [
     { id: "main", offsetX: 0, offsetY: 0, width: 4, height: 5 },
     { id: "front", offsetX: 5, offsetY: 0, width: 2, height: 2 },
@@ -229,22 +243,23 @@ const CARGO_BACKPACK: ContainerDefinition = {
 
 export interface ContainerChoice {
   rig: string;
-  backpack: string;
+  backpack: string | null;
 }
 
 export const CONTAINER_OPTIONS: Record<StoredContainerSlot, readonly ContainerDefinition[]> = {
   rig: [
-    { id: "rig_scout", name: "侦察胸挂", kind: "rig", pockets: [
+    BASIC_RIG,
+    { id: "rig_scout", name: "侦察胸挂", kind: "rig", purchasePrice: 35, pockets: [
       { id: "main", offsetX: 0, offsetY: 0, width: 2, height: 2, quickAccess: true },
       { id: "side", offsetX: 3, offsetY: 0, width: 1, height: 2, quickAccess: true },
     ] },
     ASSAULT_RIG,
-    { id: "rig_belt", name: "横式胸挂", kind: "rig", pockets: [
+    { id: "rig_belt", name: "横式胸挂", kind: "rig", purchasePrice: 110, pockets: [
       { id: "main", offsetX: 0, offsetY: 0, width: 4, height: 2, quickAccess: true },
       { id: "strip", offsetX: 1, offsetY: 3, width: 2, height: 1, quickAccess: true },
     ] },
     HEAVY_RIG,
-    { id: "rig_patrol", name: "巡防胸挂", kind: "rig", pockets: [
+    { id: "rig_patrol", name: "巡防胸挂", kind: "rig", purchasePrice: 220, pockets: [
       { id: "main", offsetX: 0, offsetY: 0, width: 3, height: 3, quickAccess: true,
         mask: [[true, true, false], [true, true, false], [true, true, true]] },
       { id: "side", offsetX: 4, offsetY: 0, width: 2, height: 3, quickAccess: true },
@@ -252,13 +267,13 @@ export const CONTAINER_OPTIONS: Record<StoredContainerSlot, readonly ContainerDe
     ] },
   ],
   backpack: [
-    { id: "backpack_trail", name: "随行背包", kind: "backpack", pockets: [
+    { id: "backpack_trail", name: "随行背包", kind: "backpack", purchasePrice: 55, pockets: [
       { id: "main", offsetX: 0, offsetY: 0, width: 3, height: 4 },
       { id: "side", offsetX: 4, offsetY: 0, width: 2, height: 3 },
       { id: "utility", offsetX: 4, offsetY: 4, width: 1, height: 2 },
     ] },
     LIGHT_BACKPACK,
-    { id: "backpack_transport", name: "运输背包", kind: "backpack", pockets: [
+    { id: "backpack_transport", name: "运输背包", kind: "backpack", purchasePrice: 140, pockets: [
       { id: "main", offsetX: 0, offsetY: 0, width: 6, height: 3 },
       { id: "side", offsetX: 7, offsetY: 0, width: 3, height: 4 },
       { id: "strip", offsetX: 0, offsetY: 4, width: 2, height: 1 },
@@ -281,9 +296,11 @@ export const CONTAINER_OPTIONS: Record<StoredContainerSlot, readonly ContainerDe
   ],
 };
 
-export function containerDefinition(kind: StoredContainerSlot, id?: string): ContainerDefinition {
+export function containerDefinition(kind: "rig", id?: string | null): ContainerDefinition;
+export function containerDefinition(kind: StoredContainerSlot, id?: string | null): ContainerDefinition | undefined;
+export function containerDefinition(kind: StoredContainerSlot, id?: string | null): ContainerDefinition | undefined {
   return CONTAINER_OPTIONS[kind].find((definition) => definition.id === id)
-    ?? (kind === "rig" ? ASSAULT_RIG : EXPEDITION_BACKPACK);
+    ?? (kind === "rig" ? BASIC_RIG : undefined);
 }
 
 export function pocketLayoutBounds(pockets: readonly PocketDefinition[]): { width: number; height: number } {
@@ -733,16 +750,16 @@ export function equipWeaponFromContainer(
   };
 }
 
-export function unequipWeaponToBackpack(loadout: LoadoutState, slot: "melee" | "ranged" = "melee"): LoadoutResult<LoadoutState> {
+export function unequipWeaponToContainer(loadout: LoadoutState, slot: "melee" | "ranged" = "melee"): LoadoutResult<LoadoutState> {
   const valid = validateLoadout(loadout);
   if (!valid.ok) return valid;
   const slotProperty = slot === "ranged" ? "rangedWeapon" : "weapon";
   const equipped = loadout[slotProperty];
   if (!equipped) return { ok: false, error: "item_not_found" };
-  if (!loadout.backpack) return { ok: false, error: "container_missing" };
-  const placed = autoPlaceItem(loadout.backpack, equipped);
+  const target = loadout.backpack ? "backpack" : "rig";
+  const placed = autoPlaceItem(loadout.backpack ?? loadout.rig, equipped);
   if (!placed.ok) return placed;
-  return { ok: true, value: { ...loadout, [slotProperty]: undefined, backpack: placed.value } };
+  return { ok: true, value: { ...loadout, [slotProperty]: undefined, [target]: placed.value } };
 }
 
 export function equipWeapon(loadout: LoadoutState, item: ItemInstance): LoadoutResult<LoadoutState> {

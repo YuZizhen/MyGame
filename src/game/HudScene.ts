@@ -306,7 +306,7 @@ export class HudScene extends Phaser.Scene {
       const outcome = this.lastExtractionOutcome;
       const successText = outcome
         ? outcome.mode === "drop_pack"
-          ? `丢包撤离成功\n保留 ${outcome.retainedItemCount} 件 · 丢弃 ${outcome.droppedItemCount} 件\n带出价值 ${outcome.retainedValue} · 腐化 ${formatCorruption(outcome.corruptionBefore)} → ${formatCorruption(outcome.corruptionAfter)}${outcome.persisted ? `\n仓库累计价值 ${outcome.totalExtractedValue ?? outcome.retainedValue}` : "\n本地存档不可用，本次结果未保存"}`
+          ? `${outcome.dropsBackpack ? "丢包撤离成功" : "提前撤离成功"}\n保留 ${outcome.retainedItemCount} 件 · 丢弃 ${outcome.droppedItemCount} 件\n带出价值 ${outcome.retainedValue} · 腐化 ${formatCorruption(outcome.corruptionBefore)} → ${formatCorruption(outcome.corruptionAfter)}${outcome.persisted ? `\n仓库累计价值 ${outcome.totalExtractedValue ?? outcome.retainedValue}` : "\n本地存档不可用，本次结果未保存"}`
           : `完整撤离成功\n带出 ${outcome.retainedItemCount} 件 · 价值 ${outcome.retainedValue}\n腐化 ${formatCorruption(outcome.corruptionAfter)}${outcome.persisted ? `\n仓库累计价值 ${outcome.totalExtractedValue ?? outcome.retainedValue}` : "\n本地存档不可用，本次结果未保存"}`
         : "撤离成功\n战利品已安全带出";
       this.resultBackdrop.setVisible(true);
@@ -509,11 +509,12 @@ export class HudScene extends Phaser.Scene {
     const preview = state.normal ?? state.dropPack;
     if (!state.open || !preview) return;
 
+    const dropExit = preview.mode === "drop_pack";
     this.extractionGraphics.fillStyle(0x020405, 0.92).fillRect(0, 0, 1280, 720);
     this.extractionGraphics.fillStyle(0x0b1116, 1).fillRoundedRect(112, 72, 1056, 560, 22);
     this.extractionGraphics.lineStyle(2, 0x62d48c, 0.7).strokeRoundedRect(112, 72, 1056, 560, 22);
     const title = this.add
-      .text(640, 112, preview.mode === "drop_pack" ? "丢包撤离点" : "守门人传送门", {
+      .text(640, 112, dropExit ? (preview.dropsBackpack ? "丢包撤离点" : "提前撤离点") : "守门人传送门", {
         fontFamily: "Microsoft YaHei, sans-serif",
         fontSize: "30px",
         fontStyle: "bold",
@@ -522,7 +523,7 @@ export class HudScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(123);
     const subtitle = this.add
-      .text(640, 151, preview.mode === "drop_pack" ? "无需击败首领；撤离时必须放弃背包" : "击败首领后开放；可完整带出本次负载", {
+      .text(640, 151, dropExit ? "无需击败首领" : "击败首领后开放，可完整带出本次负载", {
         fontFamily: "Microsoft YaHei, sans-serif",
         fontSize: "16px",
         color: "#9facb0",
@@ -550,6 +551,7 @@ export class HudScene extends Phaser.Scene {
     height: number,
   ): void {
     const dropPack = preview.mode === "drop_pack";
+    const actionLabel = dropPack ? (preview.dropsBackpack ? "丢包撤离" : "提前撤离") : "完整撤离";
     const accent = dropPack ? 0xd1844b : 0x62d48c;
     const card = this.add
       .rectangle(x, y, width, height, 0x121b20, 1)
@@ -563,7 +565,7 @@ export class HudScene extends Phaser.Scene {
       this.game.events.emit("extraction:choose", preview.mode);
     });
     const heading = this.add
-      .text(x + 28, y + 28, dropPack ? "[1] 丢包撤离" : "[1] 完整撤离", {
+      .text(x + 28, y + 28, `[1] ${actionLabel}`, {
         fontFamily: "Microsoft YaHei, sans-serif",
         fontSize: "27px",
         fontStyle: "bold",
@@ -575,7 +577,7 @@ export class HudScene extends Phaser.Scene {
         x + 28,
         y + 82,
         dropPack
-          ? "保留武器、已穿戴护甲与胸挂\n丢弃背包及背包内全部物品"
+          ? `保留武器、已穿戴护甲与胸挂${preview.dropsBackpack ? "\n丢弃背包及背包内全部物品" : ""}`
           : "保留全部负载\n带出所有容器内的物品",
         {
           fontFamily: "Microsoft YaHei, sans-serif",
@@ -883,19 +885,19 @@ export class HudScene extends Phaser.Scene {
         this.registry.set("itemDetailOpen", false);
         this.game.events.emit("loot:take", { chestId: selection.chestId, itemId: selection.itemId, target });
       };
-      this.createDetailButton(panelX + 14, buttonY, 112, "拾取到背包", "primary", () => pickUp("backpack"));
-      this.createDetailButton(panelX + 134, buttonY, 112, "拾取到胸挂", "primary", () => pickUp("rig"));
+      if (loadout.backpack) this.createDetailButton(panelX + 14, buttonY, 112, "拾取到背包", "primary", () => pickUp("backpack"));
+      this.createDetailButton(panelX + (loadout.backpack ? 134 : 14), buttonY, 112, "拾取到胸挂", "primary", () => pickUp("rig"));
     } else {
       const primaryLabel = selection.source === "weapon" || selection.source === "rangedWeapon" || selection.source === "armor"
-        ? "卸下到背包"
+        ? `卸下到${loadout.backpack ? "背包" : "胸挂"}`
         : item.armorStats
           ? "穿戴护甲"
         : item.repairStats
           ? "使用甲修"
         : item.tags.includes("weapon")
           ? "装备武器"
-          : `移入${selection.source === "rig" ? "背包" : "胸挂"}`;
-      this.createDetailButton(panelX + 14, buttonY, 96, primaryLabel, "primary", () => {
+          : selection.source === "backpack" ? "移入胸挂" : loadout.backpack ? "移入背包" : undefined;
+      if (primaryLabel) this.createDetailButton(panelX + 14, buttonY, 96, primaryLabel, "primary", () => {
         if (item.repairStats && (selection.source === "rig" || selection.source === "backpack")) {
           this.game.events.emit("loadout:item-repair", { source: selection.source, itemId: selection.itemId });
           return;
@@ -1253,6 +1255,10 @@ export class HudScene extends Phaser.Scene {
     this.drawContainer(loadout, loadout.rig, 474, 282, 302, 280, "胸挂", dragEnabled);
     if (loadout.backpack) {
       this.drawContainer(loadout, loadout.backpack, 800, 282, 346, 280, "背包", dragEnabled);
+    } else {
+      this.lootObjects.push(this.add.text(800, 256, "背包 · 未装备", {
+        fontFamily: "Microsoft YaHei, sans-serif", fontSize: "16px", color: "#96a3a7",
+      }).setDepth(103));
     }
   }
 

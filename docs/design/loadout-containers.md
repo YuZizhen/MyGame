@@ -21,25 +21,26 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 
 ## 可选胸挂与背包
 
-在战前配装点击当前胸挂或背包，可预览隔舱、选择免费型号或购买付费背包。突击胸挂和远征背包是默认组合。每件物资必须完整放入同一个通用隔舱，可旋转摆放。切换前会检查整备物品是否适配新组合。每个付费型号可持有一件，出战时从持有列表领出。完整撤离返还该背包，丢包、阵亡或放弃行动会损失该背包，下一局默认使用免费远征款。背包价格显示在战前配装的购买按钮上。
+在战前配装点击胸挂或背包，可以预览隔舱、装备已持有型号或按件购买。唯一免费的容器是 5 格简易胸挂。玩家可以空着背包位出战，双击和数字键拾取会将物资放入胸挂。每件物资必须完整放入同一个通用隔舱，可旋转摆放。切换前检查已选物资是否适配。每个付费型号可持有一件，出战时领出，按撤离和阵亡规则返还或损失。价格显示在战前配装的购买按钮上。
 
-| 胸挂 | 格数 | 格式 |
-| --- | ---: | --- |
-| 侦察胸挂 | 6 | 2×2 + 1×2 |
-| 突击胸挂 | 9 | 2×3 + 1×3 |
-| 横式胸挂 | 10 | 4×2 + 2×1 |
-| 重型胸挂 | 12 | 3×3 + 3×1 |
-| 巡防胸挂 | 14 | L 形主舱 7 格 + 2×3 + 1×1 |
+| 胸挂 | 格数 | 格式 | 灰烬币 |
+| --- | ---: | --- | ---: |
+| 简易胸挂 | 5 | 2×2 + 1×1 | 0 |
+| 侦察胸挂 | 6 | 2×2 + 1×2 | 35 |
+| 突击胸挂 | 9 | 2×3 + 1×3 | 85 |
+| 横式胸挂 | 10 | 4×2 + 2×1 | 110 |
+| 重型胸挂 | 12 | 3×3 + 3×1 | 155 |
+| 巡防胸挂 | 14 | L 形主舱 7 格 + 2×3 + 1×1 | 220 |
 
-| 背包 | 格数 | 格式 |
-| --- | ---: | --- |
-| 随行背包 | 20 | 3×4 + 2×3 + 1×2 |
-| 轻型背包 | 25 | 4×4 + 3×2 + 1×3 |
-| 运输背包 | 32 | 6×3 + 3×4 + 2×1 |
-| 远征背包 | 42 | 4×5 + 四个 2×2 + 三个 2×1，免费 |
-| 拓仓背包 | 42 | 7×5 + 3×2 + 1×1，240 币/件 |
-| 整仓背包 | 42 | 7×6 单仓，650 币/件 |
-| 山地背包 | 44 | L 形主仓 32 格 + 4×2 + 2×2，450 币/件 |
+| 背包 | 格数 | 格式 | 灰烬币 |
+| --- | ---: | --- | ---: |
+| 随行背包 | 20 | 3×4 + 2×3 + 1×2 | 55 |
+| 轻型背包 | 25 | 4×4 + 3×2 + 1×3 | 90 |
+| 运输背包 | 32 | 6×3 + 3×4 + 2×1 | 140 |
+| 远征背包 | 42 | 4×5 + 四个 2×2 + 三个 2×1 | 180 |
+| 拓仓背包 | 42 | 7×5 + 3×2 + 1×1 | 240 |
+| 整仓背包 | 42 | 7×6 单仓 | 650 |
+| 山地背包 | 44 | L 形主仓 32 格 + 4×2 + 2×2 | 450 |
 
 侦察胸挂的总容量是 6 格，两个隔舱都放不下 2×3 红货。横式胸挂的主舱可以横向放入同一件红货。42 格背包的价格体现连续仓位大小，远征适合分装，拓仓和整仓能装下更多同类大件或更宽的单件物资。
 
@@ -57,14 +58,15 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 
 - Retain equipped weapon.
 - Retain the rig instance and every rig placement.
-- Convert the backpack instance and every backpack placement into a dropped-bag result.
+- Convert the backpack and its contents into a dropped-bag result when a backpack is equipped.
+- Players with no backpack can use the same exit to extract with their rig.
 - Remove corruption contributed by dropped backpack contents.
 - Apply the light-load escape modifier after the drop transaction succeeds.
 
 ### Death
 
-- Deployed paid backpacks and their contents are lost on death or abandonment.
-- The next preparation uses the free Expedition backpack when the selected paid backpack was lost.
+- Deployed paid rigs and backpacks are lost along with their contents on death or abandonment.
+- After a loss the rig slot falls back to the free five-cell rig and the backpack slot becomes empty.
 
 ## Initial item sizes
 
@@ -79,7 +81,7 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 - Weapon slot appears separately.
 - Rig and backpack render side by side at equal hierarchy.
 - Both use a shared pocket renderer.
-- Revealed chest items have pickup actions for either the rig or the backpack. Double-clicking defaults to the backpack.
+- Revealed chest items can go into either equipped container. Double-clicking uses the backpack when equipped and the rig when the backpack slot is empty.
 - Pocket boundaries remain visible; items cannot visually bridge gaps.
 - Extraction preview explicitly lists retained and dropped instances before confirmation.
 

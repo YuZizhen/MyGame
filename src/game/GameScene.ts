@@ -13,6 +13,7 @@ import { drawVaultTerrain, type CaveColumn } from "./VaultTerrainArtwork";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
   ASSAULT_RIG,
+  BASIC_RIG,
   EXPEDITION_BACKPACK,
   autoPlaceItem,
   containerCapacity,
@@ -30,7 +31,7 @@ import {
   moveStoredItemToPosition,
   rotateStoredItem,
   settleExtraction,
-  unequipWeaponToBackpack,
+  unequipWeaponToContainer,
   weaponSlotFor,
   type ExtractionMode,
   type ExtractionResult,
@@ -288,11 +289,11 @@ export class GameScene extends Phaser.Scene {
 
   create(data?: { runId?: string }): void {
     this.registry.set("appMode", "run");
-    this.resetRuntimeState(data?.runId);
-    this.applyActiveRunLoadout();
-    this.createTextures();
     const searchParams = new URLSearchParams(window.location.search);
     const qaMode = import.meta.env.DEV ? searchParams.get("qa") : null;
+    this.resetRuntimeState(data?.runId, Boolean(qaMode && !data?.runId));
+    this.applyActiveRunLoadout();
+    this.createTextures();
     this.dungeon = generateDungeon();
     this.worldWidth = this.dungeon.width * TILE_SIZE;
     this.worldHeight = this.dungeon.height * TILE_SIZE;
@@ -538,7 +539,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private resetRuntimeState(requestedRunId?: string): void {
+  private resetRuntimeState(requestedRunId: string | undefined, useQaLoadout: boolean): void {
     this.mobs = [];
     this.chests = [];
     this.runId = requestedRunId ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -556,8 +557,8 @@ export class GameScene extends Phaser.Scene {
         icon: "blade",
         weaponStats: { ...STARTER_WEAPON_STATS },
       },
-      rig: createEmptyContainer(ASSAULT_RIG, "equipped_assault_rig"),
-      backpack: createEmptyContainer(EXPEDITION_BACKPACK, "equipped_expedition_backpack"),
+      rig: createEmptyContainer(useQaLoadout ? ASSAULT_RIG : BASIC_RIG, "equipped_rig"),
+      backpack: useQaLoadout ? createEmptyContainer(EXPEDITION_BACKPACK, "equipped_expedition_backpack") : undefined,
     };
     this.exploredRooms = new Set<number>();
     this.hp = PLAYER_MAX_HP;
@@ -1387,7 +1388,7 @@ export class GameScene extends Phaser.Scene {
       this.startLootItemSearch(chest, item);
       return;
     }
-    const target = payload.target ?? "backpack";
+    const target = payload.target ?? (this.loadout.backpack ? "backpack" : "rig");
     const label = target === "rig" ? "胸挂" : "背包";
     const container = this.loadout[target];
     if (!container) {
@@ -1524,21 +1525,22 @@ export class GameScene extends Phaser.Scene {
   }): void {
     if (!this.lootPanelOpen) return;
     const previousLoadout = this.loadout;
-    let result: ReturnType<typeof unequipWeaponToBackpack>;
+    let result: ReturnType<typeof unequipWeaponToContainer>;
     let successMessage: string;
+    const storageLabel = this.loadout.backpack ? "背包" : "胸挂";
 
     if (payload.source === "armor") {
       if (this.loadout.armor?.id !== payload.itemId) return;
       result = unequipArmor(this.loadout);
-      successMessage = "护甲已放入背包";
+      successMessage = `已卸下护甲 · ${storageLabel}`;
     } else if (payload.source === "weapon" || payload.source === "rangedWeapon") {
       const slot = payload.source === "rangedWeapon" ? "ranged" : "melee";
       const equipped = this.loadout[payload.source];
       if (equipped?.id !== payload.itemId) return;
       result = equipped?.value === 0
         ? { ok: true, value: { ...this.loadout, [payload.source]: undefined } }
-        : unequipWeaponToBackpack(this.loadout, slot);
-      successMessage = "武器已放入背包";
+        : unequipWeaponToContainer(this.loadout, slot);
+      successMessage = equipped.value === 0 ? "已卸下武器" : `已卸下武器 · ${storageLabel}`;
     } else {
       const sourceContainer = this.loadout[payload.source];
       const item = sourceContainer
@@ -2955,6 +2957,7 @@ export class GameScene extends Phaser.Scene {
       : [];
     return {
       mode: extraction.mode,
+      dropsBackpack: Boolean(extraction.droppedBackpack),
       retainedItemCount: retainedItems.length,
       droppedItemCount: droppedItems.length,
       retainedValue: retainedItems.reduce((total, item) => total + itemCurrentValue(item), 0),
@@ -3027,7 +3030,7 @@ export class GameScene extends Phaser.Scene {
     this.closeExtractionPanel();
     this.runState = "won";
     this.player.setVelocity(0, 0);
-    this.currentObjective = mode === "drop_pack" ? "丢包撤离成功" : "完整撤离成功";
+    this.currentObjective = mode === "drop_pack" ? (preview.dropsBackpack ? "丢包撤离成功" : "提前撤离成功") : "完整撤离成功";
     this.cameras.main.flash(700, 98, 212, 140, false);
     this.game.events.emit("audio:event", "run.victory");
     this.game.events.emit("extraction:result", {
@@ -3225,12 +3228,12 @@ export class GameScene extends Phaser.Scene {
               ? "按 E 查看宝箱"
               : "按住 E 搜索宝箱"
             : nearDropExit
-              ? "按 E 使用丢包撤离点 · 背包将被放弃"
+              ? this.loadout.backpack ? "按 E 使用丢包撤离点 · 背包将被放弃" : "按 E 使用提前撤离点"
               : nearFullExit
                 ? "按 E 使用守门人传送门 · 完整撤离"
             : "",
-      inventoryUsed: this.loadout.backpack ? containerUsedCells(this.loadout.backpack) : 0,
-      inventoryCapacity: this.loadout.backpack ? containerCapacity(this.loadout.backpack) : 0,
+      inventoryUsed: containerUsedCells(this.loadout.backpack ?? this.loadout.rig),
+      inventoryCapacity: containerCapacity(this.loadout.backpack ?? this.loadout.rig),
       state: this.runState,
     };
     this.game.events.emit("hud:update", state);

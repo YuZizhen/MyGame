@@ -109,6 +109,7 @@ export interface LootUiState {
 
 export interface ExtractionPreview {
   mode: ExtractionMode;
+  dropsBackpack: boolean;
   retainedItemCount: number;
   droppedItemCount: number;
   retainedValue: number;

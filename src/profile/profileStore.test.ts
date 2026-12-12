@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ASSAULT_RIG,
+  BASIC_RIG,
   EXPEDITION_BACKPACK,
   createEmptyContainer,
   autoPlaceItem,
@@ -150,23 +151,27 @@ describe("container choice", () => {
     const storage = new MemoryStorage();
     saveProfile(storage, createDefaultProfile());
     const defaults = previewDeployment([]);
-    expect(defaults?.rig.definitionId).toBe(ASSAULT_RIG.id);
-    expect(defaults?.backpack.definitionId).toBe(EXPEDITION_BACKPACK.id);
+    expect(defaults?.rig.definitionId).toBe(BASIC_RIG.id);
+    expect(defaults?.backpack).toBeUndefined();
 
-    expect(commitContainerChoice(storage, "rig", "rig_patrol").ok).toBe(true);
+    expect(commitContainerChoice(storage, "rig", "rig_patrol")).toEqual({ ok: false, error: "container_locked" });
+    expect(commitContainerChoice(storage, "rig", "rig_patrol", true).ok).toBe(true);
     expect(commitContainerChoice(storage, "backpack", "backpack_mountain", true).ok).toBe(true);
     const choice = { rig: "rig_patrol", backpack: "backpack_mountain" };
     expect(loadProfile(storage).profile.containerChoice).toEqual(choice);
     const started = commitRunStart(storage, "custom-gear", 15);
     if (!started.ok) throw new Error(started.error);
     expect(loadProfile(storage).profile.activeRun?.containerChoice).toEqual(choice);
+    expect(started.profile.activeRun?.paidRigId).toBe("rig_patrol");
+    expect(started.profile.ownedRigIds).toEqual([]);
     expect(started.profile.activeRun?.paidBackpackId).toBe("backpack_mountain");
     expect(started.profile.ownedBackpackIds).toEqual([]);
     expect(commitContainerChoice(storage, "rig", ASSAULT_RIG.id)).toEqual({ ok: false, error: "active_run_exists" });
     const packed = previewDeployment([], started.profile.activeRun?.containerChoice)!;
     const extracted = applyExtraction(started.profile, settleExtraction(packed, "drop_pack"), 20, "custom-gear");
-    expect(extracted.containerChoice).toEqual({ ...choice, backpack: EXPEDITION_BACKPACK.id });
-    expect(extracted.lastExtraction?.droppedContainerIds).toEqual([packed.backpack.id]);
+    expect(extracted.containerChoice).toEqual({ ...choice, backpack: null });
+    expect(extracted.ownedRigIds).toEqual(["rig_patrol"]);
+    expect(extracted.lastExtraction?.droppedContainerIds).toEqual([packed.backpack?.id]);
   });
 
   it("leaves the current selection intact when a different shape cannot fit prepared cargo", () => {
@@ -189,16 +194,17 @@ describe("container choice", () => {
     expect(commitContainerChoice(storage, "backpack", "backpack_cargo", true)).toEqual({ ok: false, error: "insufficient_credits" });
     expect(loadProfile(storage).profile.credits).toBe(649);
     expect(commitContainerChoice(storage, "backpack", "backpack_expanded", true).ok).toBe(true);
-    expect(commitContainerChoice(storage, "backpack", EXPEDITION_BACKPACK.id).ok).toBe(true);
+    expect(commitContainerChoice(storage, "backpack", null).ok).toBe(true);
     expect(commitContainerChoice(storage, "backpack", "backpack_expanded", true).ok).toBe(true);
     expect(loadProfile(storage).profile.credits).toBe(409);
     expect(loadProfile(storage).profile.ownedBackpackIds).toEqual(["backpack_expanded"]);
   });
 
-  it.each(["normal", "drop_pack", "defeat"] as const)("settles the carried backpack after %s", (outcome) => {
+  it.each(["normal", "drop_pack", "defeat"] as const)("settles the carried equipment after %s", (outcome) => {
     const storage = new MemoryStorage();
     expect(commitContainerChoice(storage, "backpack", "backpack_expanded", true).ok).toBe(true);
     expect(commitContainerChoice(storage, "backpack", "backpack_cargo", true).ok).toBe(true);
+    expect(commitContainerChoice(storage, "rig", "rig_scout", true).ok).toBe(true);
     const started = commitRunStart(storage, "paid-pack", 15);
     if (!started.ok) throw new Error(started.error);
     expect(started.profile.ownedBackpackIds).toEqual(["backpack_expanded"]);
@@ -212,26 +218,59 @@ describe("container choice", () => {
     }
     const profile = loadProfile(storage).profile;
     expect(profile.activeRun).toBeUndefined();
-    expect(profile.credits).toBe(1110);
+    expect(profile.credits).toBe(1075);
     expect(profile.ownedBackpackIds).toEqual(outcome === "normal" ? ["backpack_expanded", "backpack_cargo"] : ["backpack_expanded"]);
-    expect(profile.containerChoice?.backpack).toBe(outcome === "normal" ? "backpack_cargo" : EXPEDITION_BACKPACK.id);
+    expect(profile.containerChoice?.backpack).toBe(outcome === "normal" ? "backpack_cargo" : null);
+    expect(profile.ownedRigIds).toEqual(outcome === "defeat" ? [] : ["rig_scout"]);
+    expect(profile.containerChoice?.rig).toBe(outcome === "defeat" ? BASIC_RIG.id : "rig_scout");
+    if (outcome === "defeat") expect(commitContainerChoice(storage, "rig", "rig_scout")).toEqual({ ok: false, error: "container_locked" });
     if (outcome !== "normal") {
       expect(commitContainerChoice(storage, "backpack", "backpack_cargo")).toEqual({ ok: false, error: "container_locked" });
       expect(commitContainerChoice(storage, "backpack", "backpack_cargo", true).ok).toBe(true);
-      expect(loadProfile(storage).profile.credits).toBe(460);
+      expect(loadProfile(storage).profile.credits).toBe(425);
     }
   });
 
   it("converts a legacy unlock and the equipped mountain model into owned backpacks once", () => {
     const storage = new MemoryStorage();
-    const { ownedBackpackIds: _owned, ...legacy } = createDefaultProfile();
+    const { ownedRigIds: _rigs, ownedBackpackIds: _backpacks, ...legacy } = createDefaultProfile();
     const containerChoice = { rig: ASSAULT_RIG.id, backpack: "backpack_mountain" };
-    storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({ ...legacy, containerChoice, unlockedContainerIds: ["backpack_cargo"] }));
+    storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({ ...legacy, schemaVersion: 3, containerChoice, unlockedContainerIds: ["backpack_cargo"] }));
     expect(loadProfile(storage).profile.ownedBackpackIds).toEqual(["backpack_cargo", "backpack_mountain"]);
+    expect(loadProfile(storage).profile.ownedRigIds).toEqual([ASSAULT_RIG.id]);
     expect(commitRunStart(storage, "migrated", 15).ok).toBe(true);
     expect(commitRunLoss(storage, "migrated").ok).toBe(true);
     expect(loadProfile(storage).profile.ownedBackpackIds).toEqual(["backpack_cargo"]);
+    expect(loadProfile(storage).profile.ownedRigIds).toEqual([]);
     expect(loadProfile(storage).profile.credits).toBe(2000);
+  });
+
+  it("lets a player at zero credits salvage and extract with only the five-cell rig", () => {
+    const storage = new MemoryStorage();
+    saveProfile(storage, { ...createDefaultProfile(), credits: 0 });
+    expect(commitContainerChoice(storage, "backpack", EXPEDITION_BACKPACK.id, true)).toEqual({ ok: false, error: "insufficient_credits" });
+    expect(commitRunStart(storage, "salvage", 15).ok).toBe(true);
+    const packed = previewDeployment([item("salvage-trinket", 10)])!;
+    expect(packed.backpack).toBeUndefined();
+    expect(commitExtraction(storage, settleExtraction(packed, "drop_pack"), 20, "salvage").ok).toBe(true);
+    const profile = loadProfile(storage).profile;
+    expect(profile.warehouse.map(({ id }) => id)).toEqual(["salvage-trinket"]);
+    expect(previewDeployment([], profile.containerChoice)?.rig.definitionId).toBe(BASIC_RIG.id);
+  });
+
+  it("migrates a version three profile's implicit equipped defaults as one-time equipment", () => {
+    const storage = new MemoryStorage();
+    const { ownedRigIds: _rigs, ...legacy } = createDefaultProfile();
+    storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({ ...legacy, schemaVersion: 3, ownedBackpackIds: ["backpack_expanded"] }));
+    const migrated = loadProfile(storage).profile;
+    expect(migrated.ownedRigIds).toEqual([ASSAULT_RIG.id]);
+    expect(migrated.ownedBackpackIds).toEqual(["backpack_expanded", EXPEDITION_BACKPACK.id]);
+    expect(commitRunStart(storage, "old-loadout", 15).ok).toBe(true);
+    expect(commitRunLoss(storage, "old-loadout").ok).toBe(true);
+    const after = loadProfile(storage).profile;
+    expect(after.ownedRigIds).toEqual([]);
+    expect(after.ownedBackpackIds).toEqual(["backpack_expanded"]);
+    expect(after.containerChoice).toEqual({ rig: BASIC_RIG.id, backpack: null });
   });
 
   it("leaves the deployed backpack intact when another raid attempts to settle", () => {

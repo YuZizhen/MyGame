@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ASSAULT_RIG,
+  BASIC_RIG,
   CONTAINER_OPTIONS,
   EXPEDITION_BACKPACK,
   HEAVY_RIG,
@@ -19,7 +20,7 @@ import {
   rotateItemInPlace,
   rotateStoredItem,
   settleExtraction,
-  unequipWeaponToBackpack,
+  unequipWeaponToContainer,
   validateLoadout,
   weaponDamagePerSecond,
   type ItemInstance,
@@ -47,7 +48,7 @@ function expectPlaced<T>(result: { ok: true; value: T } | { ok: false; error: st
 
 describe("container grid placement", () => {
   it.each([
-    ["rig", [6, 9, 10, 12, 14]],
+    ["rig", [5, 6, 9, 10, 12, 14]],
     ["backpack", [20, 25, 32, 44, 42, 42, 42]],
   ] as const)("offers usable %s layouts at the listed capacities", (kind, capacities) => {
     const definitions = CONTAINER_OPTIONS[kind];
@@ -56,7 +57,9 @@ describe("container grid placement", () => {
       .toEqual(capacities);
     for (const definition of definitions) {
       const cargo = item({ id: "cargo", width: 2, height: 3, tags: ["red_cargo", "valuable"] });
-      expect(autoPlaceItem(createEmptyContainer(definition, definition.id), cargo).ok).toBe(definition.id !== "rig_scout");
+      expect(autoPlaceItem(createEmptyContainer(definition, definition.id), cargo).ok)
+        .toBe(definition.id !== BASIC_RIG.id && definition.id !== "rig_scout");
+      expect(Boolean(definition.purchasePrice)).toBe(definition.id !== BASIC_RIG.id);
     }
   });
 
@@ -234,7 +237,7 @@ describe("weapon slot", () => {
       backpack: createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"),
     };
 
-    const result = unequipWeaponToBackpack(loadout);
+    const result = unequipWeaponToContainer(loadout);
 
     expect(result.ok).toBe(true);
     if (result.ok) {

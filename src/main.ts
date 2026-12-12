@@ -68,10 +68,10 @@ const announce = (message: string): void => {
   announcementQueue.push(message);
   if (!announcing) announceNext();
 };
-const announceExtraction = (outcome: { mode: string; retainedItemCount: number; droppedItemCount: number }): void => {
+const announceExtraction = (outcome: { mode: string; dropsBackpack: boolean; retainedItemCount: number; droppedItemCount: number }): void => {
   announce(
     outcome.mode === "drop_pack"
-      ? `丢包撤离成功，保留 ${outcome.retainedItemCount} 件，丢弃 ${outcome.droppedItemCount} 件`
+      ? `${outcome.dropsBackpack ? "丢包撤离成功" : "提前撤离成功"}，保留 ${outcome.retainedItemCount} 件，丢弃 ${outcome.droppedItemCount} 件`
       : `完整撤离成功，带出 ${outcome.retainedItemCount} 件`,
   );
 };

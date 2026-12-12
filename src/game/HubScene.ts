@@ -137,7 +137,7 @@ export class HubScene extends Phaser.Scene {
       this.notice = result.error === "invalid_selection"
         ? "整备物资无法全部放入胸挂和背包，请减少携带物品。"
         : result.error === "container_locked"
-          ? "当前背包已用完，请购买一件或换上免费背包。"
+          ? "当前选定的胸挂或背包未持有，请调整整备装备。"
         : result.error === "active_run_exists"
           ? "已有一场未结算的行动，请重新进入前厅。"
           : "存档不可用，无法安全开始行动。";
@@ -397,21 +397,31 @@ export class HubScene extends Phaser.Scene {
     this.createButton(1120, 48, 112, 32, "返回物资", "secondary", () => this.chooseContainer());
     const columns = kind === "rig" ? 3 : 4;
     const cardWidth = kind === "rig" ? 178 : 132;
-    CONTAINER_OPTIONS[kind].forEach((definition, index) => {
+    const ownership = kind === "rig" ? this.profile.ownedRigIds : this.profile.ownedBackpackIds;
+    const options = kind === "rig" ? CONTAINER_OPTIONS.rig : [undefined, ...CONTAINER_OPTIONS.backpack];
+    options.forEach((definition, index) => {
       const x = 684 + index % columns * (cardWidth + 7);
       const y = 106 + Math.floor(index / columns) * 212;
-      const active = definition.id === equipped.id;
-      const price = this.profile.ownedBackpackIds.includes(definition.id) ? 0 : definition.purchasePrice ?? 0;
+      const id = definition?.id ?? null;
+      const active = id === (equipped?.id ?? null);
+      const price = id && !ownership.includes(id) ? definition?.purchasePrice ?? 0 : 0;
       const card = this.add.rectangle(x, y, cardWidth, 198, active ? 0x202624 : 0x121c21)
-        .setName(`container-option:${definition.id}`).setOrigin(0).setDepth(4)
+        .setName(`container-option:${id ?? "none"}`).setOrigin(0).setDepth(4)
         .setStrokeStyle(active ? 2 : 1, active ? 0xd4a067 : 0x38464c);
       if (!active && !price) {
         card.setInteractive({ useHandCursor: true });
         card.on(Phaser.Input.Events.POINTER_OVER, () => card.setFillStyle(0x233237));
         card.on(Phaser.Input.Events.POINTER_OUT, () => card.setFillStyle(0x121c21));
-        card.on(Phaser.Input.Events.POINTER_DOWN, () => this.equipContainer(kind, definition.id));
+        card.on(Phaser.Input.Events.POINTER_DOWN, () => this.equipContainer(kind, id));
       }
       this.objects.push(card);
+      if (!definition) {
+        this.addText(x + 13, y + 13, "不带背包", { fontSize: "15px", fontStyle: "bold", color: "#e3e8e9" });
+        this.addText(x + cardWidth / 2, y + 177, active ? "当前选择" : "卸下背包", {
+          fontSize: "12px", color: active ? "#edc591" : "#b5c4c7",
+        }).setOrigin(0.5);
+        return;
+      }
       const capacity = containerCapacity(createEmptyContainer(definition, definition.id));
       this.addText(x + 13, y + 13, definition.name, { fontSize: "15px", fontStyle: "bold", color: "#e3e8e9" });
       this.addText(x + 13, y + 39, `${capacity} 格 · ${definition.pockets.length} 个隔舱`, { fontSize: "12px", color: "#9aa6aa" });
@@ -453,18 +463,17 @@ export class HubScene extends Phaser.Scene {
         }).setOrigin(0.5);
       }
     });
-    const rule = kind === "rig" ? "丢包撤离可带走胸挂和其中的物资。" : "丢包撤离会放弃背包和其中的物资。";
+    const rule = kind === "rig" ? "丢包撤离可保留胸挂及其物资，阵亡会失去它们。" : "完整撤离可保留背包，丢包撤离会放弃背包及其物资。";
     this.addText(684, 554, `物品须完整放入同一隔舱，可旋转摆放。\n${rule}`, { fontSize: "13px", color: "#aeb8bb", lineSpacing: 5 });
-    const status = this.notice || (kind === "backpack" ? "付费款按件购买，完整撤离后可以继续使用。" : "");
-    if (status) this.addText(684, 604, status, { fontSize: "13px", color: this.notice ? "#e4b45e" : "#aeb8bb", wordWrap: { width: 548 } });
+    if (this.notice) this.addText(684, 604, this.notice, { fontSize: "13px", color: "#e4b45e", wordWrap: { width: 548 } });
   }
 
-  private equipContainer(kind: StoredContainerSlot, id: string, purchase = false): void {
+  private equipContainer(kind: StoredContainerSlot, id: string | null, purchase = false): void {
     const result = commitContainerChoice(window.localStorage, kind, id, purchase);
     if (result.ok) {
       this.profile = result.profile;
       this.profileStatus = result.loadStatus;
-      this.notice = purchase ? "已购买并装备一件背包。" : "";
+      this.notice = purchase ? `已购买并装备${kind === "rig" ? "胸挂" : "背包"}。` : "";
     } else {
       this.reloadProfile();
       this.notice = result.error === "invalid_selection" ? "现有物资放不下，请先移回仓库再更换。"
@@ -527,9 +536,9 @@ export class HubScene extends Phaser.Scene {
     this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(246, 553, 624, 553);
     (["rig", "backpack"] as const).forEach((kind, index) => {
       const definition = containerDefinition(kind, choice?.[kind]);
-      const container = deployment?.[kind] ?? createEmptyContainer(definition, definition.id);
-      const usage = `${deployment ? containerUsedCells(container) : "—"}/${containerCapacity(container)}`;
-      this.createButton(246 + index * 194, 566, 184, 39, `${definition.name}  ${usage}  ›`,
+      const container = deployment?.[kind] ?? (definition && createEmptyContainer(definition, definition.id));
+      const label = container ? `${container.name}  ${deployment ? containerUsedCells(container) : "—"}/${containerCapacity(container)}` : "背包 · 未装备";
+      this.createButton(246 + index * 194, 566, 184, 39, `${label}  ›`,
         this.preparationContainer === kind ? "primary" : "secondary", () => this.chooseContainer(kind))
         .setName(`preparation-container:${kind}`);
     });

@@ -1,4 +1,7 @@
 import {
+  ASSAULT_RIG,
+  BASIC_RIG,
+  EXPEDITION_BACKPACK,
   autoPlaceItem,
   containerDefinition,
   createEmptyContainer,
@@ -15,7 +18,7 @@ import {
 import { quoteWorkshopRepair } from "../domain/armor";
 import { RELIC_STOCK } from "../domain/relicWeapons";
 
-export const PROFILE_SCHEMA_VERSION = 3 as const;
+export const PROFILE_SCHEMA_VERSION = 4 as const;
 export const MARKET_SELL_RATES = {
   redCargo: 0.35,
   equipment: 0.35,
@@ -51,6 +54,7 @@ export interface PlayerProfile {
   preparedItemIds: readonly string[];
   warehouse: readonly ItemInstance[];
   containerChoice?: ContainerChoice;
+  ownedRigIds: readonly string[];
   ownedBackpackIds: readonly string[];
   activeRun?: ActiveRunRecord;
   lastExtraction?: ExtractionRecord;
@@ -61,6 +65,7 @@ export interface ActiveRunRecord {
   startedAt: number;
   deployedItems: readonly ItemInstance[];
   containerChoice?: ContainerChoice;
+  paidRigId?: string;
   paidBackpackId?: string;
 }
 
@@ -227,7 +232,7 @@ function isExtractionRecord(value: unknown): value is ExtractionRecord {
 }
 
 function isContainerChoice(value: unknown): value is ContainerChoice {
-  return isRecord(value) && typeof value.rig === "string" && typeof value.backpack === "string";
+  return isRecord(value) && typeof value.rig === "string" && (value.backpack === null || typeof value.backpack === "string");
 }
 
 function isActiveRun(value: unknown): value is ActiveRunRecord {
@@ -237,6 +242,8 @@ function isActiveRun(value: unknown): value is ActiveRunRecord {
     && Array.isArray(value.deployedItems)
     && value.deployedItems.every(isItem)
     && (value.containerChoice === undefined || isContainerChoice(value.containerChoice))
+    && (value.paidRigId === undefined || (typeof value.paidRigId === "string"
+      && isContainerChoice(value.containerChoice) && value.paidRigId === value.containerChoice.rig))
     && (value.paidBackpackId === undefined || (typeof value.paidBackpackId === "string"
       && isContainerChoice(value.containerChoice) && value.paidBackpackId === value.containerChoice.backpack));
 }
@@ -252,8 +259,38 @@ export function createDefaultProfile(): PlayerProfile {
     processedTransactionIds: [],
     preparedItemIds: [],
     warehouse: [],
+    ownedRigIds: [],
     ownedBackpackIds: [],
   };
+}
+
+function migrateContainerOwnership(profile: PlayerProfile, unlockedContainerIds?: readonly string[]) {
+  const previousDefaults = { rig: ASSAULT_RIG.id, backpack: EXPEDITION_BACKPACK.id };
+  const containerChoice = profile.containerChoice ?? previousDefaults;
+  const rig = containerDefinition("rig", containerChoice.rig);
+  const backpack = containerDefinition("backpack", containerChoice.backpack);
+  const ownedRigIds = new Set(rig.purchasePrice ? [rig.id] : []);
+  const ownedBackpackIds = new Set(profile.ownedBackpackIds ?? unlockedContainerIds);
+  const formerlyFreeBackpacks = ["backpack_trail", "backpack_light", "backpack_transport", EXPEDITION_BACKPACK.id];
+  if (backpack && (formerlyFreeBackpacks.includes(backpack.id) || (!profile.ownedBackpackIds && backpack.id === "backpack_mountain"))) {
+    ownedBackpackIds.add(backpack.id);
+  }
+  let activeRun = profile.activeRun;
+  if (activeRun) {
+    const runChoice = activeRun.containerChoice ?? previousDefaults;
+    const runRig = containerDefinition("rig", runChoice.rig);
+    const runBackpack = containerDefinition("backpack", runChoice.backpack);
+    const paidRigId = runRig.purchasePrice ? runRig.id : undefined;
+    const paidBackpackId = activeRun.paidBackpackId ?? (runBackpack &&
+      (formerlyFreeBackpacks.includes(runBackpack.id) || ownedBackpackIds.has(runBackpack.id)) ? runBackpack.id : undefined);
+    if (paidRigId) ownedRigIds.delete(paidRigId);
+    if (paidBackpackId) ownedBackpackIds.delete(paidBackpackId);
+    activeRun = { ...activeRun, containerChoice: runChoice, paidRigId, paidBackpackId };
+  }
+  const selectedBackpackId = backpack && (ownedBackpackIds.has(backpack.id) || activeRun?.paidBackpackId === backpack.id)
+    ? backpack.id : null;
+  return { containerChoice: { rig: rig.id, backpack: selectedBackpackId }, activeRun,
+    ownedRigIds: [...ownedRigIds], ownedBackpackIds: [...ownedBackpackIds] };
 }
 
 function parseProfile(raw: string): ParseResult {
@@ -270,12 +307,12 @@ function parseProfile(raw: string): ParseResult {
   ) {
     return { ok: false, error: "unsupported" };
   }
-  if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== PROFILE_SCHEMA_VERSION) {
+  if (value.schemaVersion !== 1 && value.schemaVersion !== 2 && value.schemaVersion !== 3 && value.schemaVersion !== PROFILE_SCHEMA_VERSION) {
     return { ok: false, error: "invalid" };
   }
   const processedExtractionIds = value.processedExtractionIds ?? [];
-  const processedTransactionIds = value.schemaVersion === 3 ? value.processedTransactionIds ?? [] : [];
-  const preparedItemIds = value.schemaVersion === 3 ? value.preparedItemIds ?? [] : [];
+  const processedTransactionIds = value.schemaVersion >= 3 ? value.processedTransactionIds ?? [] : [];
+  const preparedItemIds = value.schemaVersion >= 3 ? value.preparedItemIds ?? [] : [];
   const credits = value.schemaVersion === 1 ? 100 : value.credits;
   if (
     !Number.isInteger(value.revision) ||
@@ -290,7 +327,8 @@ function parseProfile(raw: string): ParseResult {
     !Array.isArray(value.warehouse) ||
     !value.warehouse.every(isItem) ||
     (value.containerChoice !== undefined && !isContainerChoice(value.containerChoice)) ||
-    (value.ownedBackpackIds !== undefined && !isStringArray(value.ownedBackpackIds)) ||
+    ((value.ownedRigIds !== undefined || value.schemaVersion === PROFILE_SCHEMA_VERSION) && !isStringArray(value.ownedRigIds)) ||
+    ((value.ownedBackpackIds !== undefined || value.schemaVersion === PROFILE_SCHEMA_VERSION) && !isStringArray(value.ownedBackpackIds)) ||
     (value.unlockedContainerIds !== undefined && !isStringArray(value.unlockedContainerIds)) ||
     (value.activeRun !== undefined && !isActiveRun(value.activeRun)) ||
     (value.lastExtraction !== undefined && !isExtractionRecord(value.lastExtraction))
@@ -298,28 +336,16 @@ function parseProfile(raw: string): ParseResult {
     return { ok: false, error: "invalid" };
   }
   const { unlockedContainerIds, ...profile } = value as unknown as PlayerProfile & { unlockedContainerIds?: string[] };
-  let activeRun = profile.activeRun;
-  let ownedBackpackIds = profile.ownedBackpackIds;
-  if (!ownedBackpackIds) {
-    const legacy = new Set(unlockedContainerIds);
-    if (profile.containerChoice?.backpack === "backpack_mountain" || activeRun?.containerChoice?.backpack === "backpack_mountain") {
-      legacy.add("backpack_mountain");
-    }
-    const deployedId = activeRun?.containerChoice?.backpack;
-    if (activeRun && deployedId && legacy.delete(deployedId)) activeRun = { ...activeRun, paidBackpackId: deployedId };
-    ownedBackpackIds = [...legacy];
-  }
   return {
     ok: true,
     profile: {
       ...profile,
+      ...(value.schemaVersion < PROFILE_SCHEMA_VERSION ? migrateContainerOwnership(profile, unlockedContainerIds) : {}),
       schemaVersion: PROFILE_SCHEMA_VERSION,
       credits,
       processedExtractionIds,
       processedTransactionIds,
       preparedItemIds,
-      activeRun,
-      ownedBackpackIds,
     },
   };
 }
@@ -460,9 +486,12 @@ export function applyExtraction(
     ...(extraction.retained.backpack ? [extraction.retained.backpack.id] : []),
   ];
   const droppedContainerIds = extraction.droppedBackpack ? [extraction.droppedBackpack.id] : [];
-  const deployedBackpack = profile.activeRun?.paidBackpackId;
-  const returnBackpack = deployedBackpack !== undefined && profile.activeRun?.id === recordId
-    && extraction.mode === "normal" && extraction.retained.backpack?.definitionId === deployedBackpack;
+  const activeRun = profile.activeRun?.id === recordId ? profile.activeRun : undefined;
+  const deployedRig = activeRun?.paidRigId;
+  const deployedBackpack = activeRun?.paidBackpackId;
+  const returnRig = deployedRig !== undefined && extraction.retained.rig.definitionId === deployedRig;
+  const returnBackpack = deployedBackpack !== undefined && extraction.mode === "normal"
+    && extraction.retained.backpack?.definitionId === deployedBackpack;
 
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION,
@@ -474,7 +503,8 @@ export function applyExtraction(
     processedTransactionIds: profile.processedTransactionIds,
     preparedItemIds: profile.preparedItemIds.filter((id) => !deployedIds.has(id)),
     warehouse,
-    containerChoice: choiceAfterBackpackLoss(profile.containerChoice, returnBackpack ? undefined : deployedBackpack),
+    containerChoice: choiceAfterContainerLoss(profile.containerChoice, returnRig ? undefined : deployedRig, returnBackpack ? undefined : deployedBackpack),
+    ownedRigIds: returnRig ? [...new Set([...profile.ownedRigIds, deployedRig])] : profile.ownedRigIds,
     ownedBackpackIds: returnBackpack ? [...new Set([...profile.ownedBackpackIds, deployedBackpack])] : profile.ownedBackpackIds,
     activeRun: undefined,
     lastExtraction: {
@@ -577,7 +607,7 @@ export function previewDeployment(items: readonly ItemInstance[], choice?: Conta
   const rigDefinition = containerDefinition("rig", choice?.rig);
   const backpackDefinition = containerDefinition("backpack", choice?.backpack);
   let rig = createEmptyContainer(rigDefinition, `equipped_${rigDefinition.id}`);
-  let backpack = createEmptyContainer(backpackDefinition, `equipped_${backpackDefinition.id}`);
+  let backpack = backpackDefinition && createEmptyContainer(backpackDefinition, `equipped_${backpackDefinition.id}`);
   for (const item of items) {
     if (item.tags.includes("weapon") || item.armorStats) continue;
     const rigPlacement = autoPlaceItem(rig, item);
@@ -585,6 +615,7 @@ export function previewDeployment(items: readonly ItemInstance[], choice?: Conta
       rig = rigPlacement.value;
       continue;
     }
+    if (!backpack) return undefined;
     const backpackPlacement = autoPlaceItem(backpack, item);
     if (!backpackPlacement.ok) return undefined;
     backpack = backpackPlacement.value;
@@ -592,19 +623,21 @@ export function previewDeployment(items: readonly ItemInstance[], choice?: Conta
   return { rig, backpack };
 }
 
-export function commitContainerChoice(storage: StorageAdapter, kind: StoredContainerSlot, id: string, purchase = false): ProfileTransactionResult {
+export function commitContainerChoice(storage: StorageAdapter, kind: StoredContainerSlot, id: string | null, purchase = false): ProfileTransactionResult {
   const loaded = loadWritableProfile(storage);
   if ("ok" in loaded) return loaded;
   if (loaded.profile.activeRun) return { ok: false, error: "active_run_exists" };
   const definition = containerDefinition(kind, id);
-  if (definition.id !== id) return { ok: false, error: "invalid_selection" };
-  const owned = loaded.profile.ownedBackpackIds;
-  const price = owned.includes(id) ? 0 : definition.purchasePrice ?? 0;
+  if (definition?.id !== (id ?? undefined)) return { ok: false, error: "invalid_selection" };
+  const ownership = kind === "rig" ? "ownedRigIds" : "ownedBackpackIds";
+  const owned = loaded.profile[ownership];
+  const price = id && !owned.includes(id) ? definition?.purchasePrice ?? 0 : 0;
   if (price > 0 && !purchase) return { ok: false, error: "container_locked" };
   if (loaded.profile.credits < price) return { ok: false, error: "insufficient_credits" };
   const choice: ContainerChoice = {
-    rig: containerDefinition("rig", loaded.profile.containerChoice?.rig).id,
-    backpack: containerDefinition("backpack", loaded.profile.containerChoice?.backpack).id,
+    rig: BASIC_RIG.id,
+    backpack: null,
+    ...loaded.profile.containerChoice,
     [kind]: id,
   };
   if (!previewDeployment(preparedItems(loaded.profile), choice)) return { ok: false, error: "invalid_selection" };
@@ -613,7 +646,7 @@ export function commitContainerChoice(storage: StorageAdapter, kind: StoredConta
     revision: loaded.profile.revision + 1,
     containerChoice: choice,
     credits: loaded.profile.credits - price,
-    ownedBackpackIds: price > 0 ? [...owned, id] : owned,
+    [ownership]: id && price > 0 ? [...owned, id] : owned,
   };
   if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
   return { ok: true, profile, loadStatus: loaded.status };
@@ -650,9 +683,12 @@ export function commitRunStart(storage: StorageAdapter, runId: string, startedAt
   const selectedIds = new Set(loaded.profile.preparedItemIds);
   const deployedItems = preparedItems(loaded.profile).map(cloneItem);
   const choice = loaded.profile.containerChoice;
+  const rig = containerDefinition("rig", choice?.rig);
   const backpack = containerDefinition("backpack", choice?.backpack);
-  const paidBackpackId = backpack.purchasePrice ? backpack.id : undefined;
-  if (paidBackpackId && !loaded.profile.ownedBackpackIds.includes(paidBackpackId)) return { ok: false, error: "container_locked" };
+  const paidRigId = rig.purchasePrice ? rig.id : undefined;
+  const paidBackpackId = backpack?.purchasePrice ? backpack.id : undefined;
+  if ((paidRigId && !loaded.profile.ownedRigIds.includes(paidRigId))
+    || (paidBackpackId && !loaded.profile.ownedBackpackIds.includes(paidBackpackId))) return { ok: false, error: "container_locked" };
   if (deployedItems.length !== selectedIds.size || !previewDeployment(deployedItems, choice)) {
     return { ok: false, error: "invalid_selection" };
   }
@@ -661,15 +697,19 @@ export function commitRunStart(storage: StorageAdapter, runId: string, startedAt
     revision: loaded.profile.revision + 1,
     preparedItemIds: [],
     warehouse: loaded.profile.warehouse.filter((item) => !selectedIds.has(item.id)).map(cloneItem),
+    ownedRigIds: loaded.profile.ownedRigIds.filter((id) => id !== paidRigId),
     ownedBackpackIds: loaded.profile.ownedBackpackIds.filter((id) => id !== paidBackpackId),
-    activeRun: { id: runId, startedAt, deployedItems, containerChoice: choice, paidBackpackId },
+    activeRun: { id: runId, startedAt, deployedItems, containerChoice: choice, paidRigId, paidBackpackId },
   };
   if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
   return { ok: true, profile, loadStatus: loaded.status };
 }
 
-function choiceAfterBackpackLoss(choice: ContainerChoice | undefined, lostBackpackId?: string): ContainerChoice | undefined {
-  return choice && lostBackpackId === choice.backpack ? { ...choice, backpack: containerDefinition("backpack").id } : choice;
+function choiceAfterContainerLoss(choice: ContainerChoice | undefined, lostRigId?: string, lostBackpackId?: string): ContainerChoice | undefined {
+  return choice && {
+    rig: lostRigId === choice.rig ? BASIC_RIG.id : choice.rig,
+    backpack: lostBackpackId === choice.backpack ? null : choice.backpack,
+  };
 }
 
 export function commitRunLoss(storage: StorageAdapter, runId: string): ProfileTransactionResult {
@@ -681,7 +721,7 @@ export function commitRunLoss(storage: StorageAdapter, runId: string): ProfileTr
   const profile: PlayerProfile = {
     ...loaded.profile,
     revision: loaded.profile.revision + 1,
-    containerChoice: choiceAfterBackpackLoss(loaded.profile.containerChoice, loaded.profile.activeRun.paidBackpackId),
+    containerChoice: choiceAfterContainerLoss(loaded.profile.containerChoice, loaded.profile.activeRun.paidRigId, loaded.profile.activeRun.paidBackpackId),
     activeRun: undefined,
   };
   if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };

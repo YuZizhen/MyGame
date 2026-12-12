@@ -39,7 +39,7 @@ export function equipArmorFromContainer(loadout: LoadoutState, id: string, sourc
 
 export function unequipArmor(loadout: LoadoutState): LoadoutResult<LoadoutState> {
   if (!loadout.armor) return { ok: false, error: "item_not_found" };
-  if (!loadout.backpack) return { ok: false, error: "container_missing" };
-  const stored = autoPlaceItem(loadout.backpack, loadout.armor);
-  return stored.ok ? { ok: true, value: { ...loadout, armor: undefined, backpack: stored.value } } : stored;
+  const target = loadout.backpack ? "backpack" : "rig";
+  const stored = autoPlaceItem(loadout.backpack ?? loadout.rig, loadout.armor);
+  return stored.ok ? { ok: true, value: { ...loadout, armor: undefined, [target]: stored.value } } : stored;
 }
