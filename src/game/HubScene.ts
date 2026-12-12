@@ -3,9 +3,11 @@ import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { VAULT_ART } from "./VaultArtwork";
 import { quoteWorkshopRepair } from "../domain/armor";
 import { formatAmmo } from "../domain/relicWeapons";
-import { containerCapacity, containerUsedCells, itemCurrentValue, weaponDamagePerSecond, weaponSlotFor, type ItemInstance, type ItemRarity } from "../domain/loadout";
+import { CONTAINER_OPTIONS, containerCapacity, containerDefinition, containerUsedCells, createEmptyContainer,
+  itemCurrentValue, weaponDamagePerSecond, weaponSlotFor, type ItemInstance, type ItemRarity, type StoredContainerSlot } from "../domain/loadout";
 import {
   MARKET_CATALOG,
+  commitContainerChoice,
   commitMarketPurchase,
   commitPreparedToggle,
   commitRunLoss,
@@ -58,6 +60,7 @@ export class HubScene extends Phaser.Scene {
   private preparationPage = 0;
   private preparationSelection?: string;
   private preparationWeaponSlot?: PreparationWeaponSlot;
+  private preparationContainer?: StoredContainerSlot;
   private confirmingSaleId?: string;
   private notice = "";
 
@@ -110,6 +113,7 @@ export class HubScene extends Phaser.Scene {
     else if (event.code === "Digit2" || event.code === "Numpad2") this.openView("warehouse");
     else if (event.code === "Digit3" || event.code === "Numpad3") this.openView("market");
     else if (event.code === "Digit4" || event.code === "Numpad4") this.openView("preparation");
+    else if (event.code === "Escape" && this.view === "preparation" && this.preparationContainer) this.chooseContainer();
     else if (event.code === "Escape" && this.view !== "home") this.openView("home");
     else if (event.code === "Enter" && this.view === "home") this.openView("preparation");
     else if (event.code === "Enter" && this.view === "preparation") this.startExploration();
@@ -117,6 +121,7 @@ export class HubScene extends Phaser.Scene {
 
   private openView(view: HubView): void {
     this.view = view;
+    this.preparationContainer = undefined;
     this.confirmingSaleId = undefined;
     this.notice = "";
     this.reloadProfile();
@@ -331,6 +336,10 @@ export class HubScene extends Phaser.Scene {
     this.addText(248, 83, "铁誓猎人", { fontSize: "13px", color: "#9aa6aa" });
     const equipped = preparedItems(this.profile);
     this.drawPreparationCharacter(equipped);
+    if (this.preparationContainer) {
+      this.drawContainerChoices(this.preparationContainer);
+      return;
+    }
     this.addText(684, 50, "可选装备与补给", { fontSize: "20px", fontStyle: "bold", color: "#e3e8e9" });
     PREPARATION_FILTERS.forEach((filter, index) => {
       this.createButton(684 + index * 69, 90, 64, 32, filter,
@@ -364,11 +373,79 @@ export class HubScene extends Phaser.Scene {
   }
 
   private filterPreparation(filter: PreparationFilter, slot?: PreparationWeaponSlot): void {
+    this.preparationContainer = undefined;
     this.preparationFilter = filter;
     this.preparationWeaponSlot = slot;
     this.preparationPage = 0;
     this.preparationSelection = undefined;
     this.notice = "";
+    this.render();
+  }
+
+  private chooseContainer(kind?: StoredContainerSlot): void {
+    this.preparationContainer = kind;
+    this.notice = "";
+    this.render();
+  }
+
+  private drawContainerChoices(kind: StoredContainerSlot): void {
+    const role = kind === "rig" ? "胸挂" : "背包";
+    const equipped = containerDefinition(kind, this.profile.containerChoice?.[kind]);
+    this.addText(684, 50, `选择${role}`, { fontSize: "20px", fontStyle: "bold", color: "#e3e8e9" });
+    this.createButton(1120, 48, 112, 32, "返回物资", "secondary", () => this.chooseContainer());
+    CONTAINER_OPTIONS[kind].forEach((definition, index) => {
+      const x = 684 + index % 3 * 185;
+      const y = 106 + Math.floor(index / 3) * 212;
+      const active = definition.id === equipped.id;
+      const card = this.add.rectangle(x, y, 178, 198, active ? 0x202624 : 0x121c21)
+        .setName(`container-option:${definition.id}`).setOrigin(0).setDepth(4)
+        .setStrokeStyle(active ? 2 : 1, active ? 0xd4a067 : 0x38464c);
+      if (!active) {
+        card.setInteractive({ useHandCursor: true });
+        card.on(Phaser.Input.Events.POINTER_OVER, () => card.setFillStyle(0x233237));
+        card.on(Phaser.Input.Events.POINTER_OUT, () => card.setFillStyle(0x121c21));
+        card.on(Phaser.Input.Events.POINTER_DOWN, () => this.equipContainer(kind, definition.id));
+      }
+      this.objects.push(card);
+      const [grid] = definition.pockets;
+      const capacity = containerCapacity(createEmptyContainer(definition, definition.id));
+      this.addText(x + 13, y + 13, definition.name, { fontSize: "15px", fontStyle: "bold", color: "#e3e8e9" });
+      this.addText(x + 13, y + 39, `${grid.width}×${grid.height} · ${capacity} 格`, { fontSize: "12px", color: "#9aa6aa" });
+      const cell = kind === "rig" ? 18 : 14;
+      const left = x + (178 - grid.width * cell) / 2;
+      const top = y + 57 + (112 - grid.height * cell) / 2;
+      const artwork = this.add.graphics().setDepth(5);
+      artwork.fillStyle(kind === "rig" ? 0x685039 : 0x284751, 0.88);
+      artwork.lineStyle(1, kind === "rig" ? 0xc59b65 : 0x6da8b4, 0.8);
+      for (let row = 0; row < grid.height; row++) {
+        for (let column = 0; column < grid.width; column++) {
+          if (grid.mask && !grid.mask[row]?.[column]) continue;
+          const cellX = left + column * cell;
+          const cellY = top + row * cell;
+          artwork.fillRoundedRect(cellX, cellY, cell - 2, cell - 2, 2);
+          artwork.strokeRoundedRect(cellX, cellY, cell - 2, cell - 2, 2);
+        }
+      }
+      this.objects.push(artwork);
+      this.addText(x + 89, y + 177, active ? "当前装备" : "点击装备", {
+        fontSize: "12px", color: active ? "#edc591" : "#b5c4c7",
+      }).setOrigin(0.5);
+    });
+    const rule = kind === "rig" ? "丢包撤离可带走胸挂和其中的物资。" : "丢包撤离会放弃背包和其中的物资。";
+    this.addText(684, 560, rule, { fontSize: "13px", color: "#aeb8bb" });
+    if (this.notice) this.addText(684, 595, this.notice, { fontSize: "13px", color: "#e4b45e", wordWrap: { width: 548 } });
+  }
+
+  private equipContainer(kind: StoredContainerSlot, id: string): void {
+    const result = commitContainerChoice(window.localStorage, kind, id);
+    if (result.ok) {
+      this.profile = result.profile;
+      this.profileStatus = result.loadStatus;
+      this.notice = "";
+    } else {
+      this.reloadProfile();
+      this.notice = result.error === "invalid_selection" ? "现有物资放不下，请先移回仓库再更换。" : "当前无法更换容器，请检查行动或存档状态。";
+    }
     this.render();
   }
 
@@ -398,7 +475,8 @@ export class HubScene extends Phaser.Scene {
   }
 
   private drawPreparationCharacter(items: ItemInstance[]): void {
-    const deployment = previewDeployment(items);
+    const choice = this.profile.containerChoice;
+    const deployment = previewDeployment(items, choice);
     const melee = items.find((item) => item.tags.includes("weapon") && weaponSlotFor(item) === "melee");
     const ranged = items.find((item) => item.tags.includes("weapon") && weaponSlotFor(item) === "ranged");
     const armor = items.find((item) => item.armorStats);
@@ -422,19 +500,15 @@ export class HubScene extends Phaser.Scene {
       ammoType ? formatAmmo(rounds, ammoType) : `${ammo.length} 组`, "弹药");
 
     this.graphics.lineStyle(1, 0x374249, 0.85).lineBetween(246, 553, 624, 553);
-    if (deployment) {
-      const containers = [["胸挂", deployment.rig], ["背包", deployment.backpack]] as const;
-      for (const [index, [label, container]] of containers.entries()) {
-        const x = 246 + index * 194;
-        const used = containerUsedCells(container);
-        const capacity = containerCapacity(container);
-        this.addText(x, 569, `${label}  ${used}/${capacity}`, { fontSize: "13px", color: "#b5c4c7" });
-        this.graphics.fillStyle(0x202d32, 1).fillRect(x, 593, 182, 4);
-        if (used) this.graphics.fillStyle(0x72ab98, 1).fillRect(x, 593, 182 * used / capacity, 4);
-      }
-    } else {
-      this.addText(246, 573, "所选物品超出装备槽或携带空间", { fontSize: "13px", color: "#e08b84" });
-    }
+    (["rig", "backpack"] as const).forEach((kind, index) => {
+      const definition = containerDefinition(kind, choice?.[kind]);
+      const container = deployment?.[kind] ?? createEmptyContainer(definition, definition.id);
+      const usage = `${deployment ? containerUsedCells(container) : "—"}/${containerCapacity(container)}`;
+      this.createButton(246 + index * 194, 566, 184, 39, `${definition.name}  ${usage}  ›`,
+        this.preparationContainer === kind ? "primary" : "secondary", () => this.chooseContainer(kind))
+        .setName(`preparation-container:${kind}`);
+    });
+    if (!deployment) this.addText(246, 608, "所选物资放不下，请调整容器或携带物品。", { fontSize: "11px", color: "#e08b84" });
     this.createButton(246, 622, 378, 46, `进入探索   Enter   ·   已选 ${items.length} 件`, "primary", () => this.startExploration(), Boolean(deployment));
   }
 
@@ -765,7 +839,7 @@ export class HubScene extends Phaser.Scene {
     tone: "primary" | "secondary" | "danger",
     action: () => void,
     enabled = true,
-  ): void {
+  ): Phaser.GameObjects.Rectangle {
     const colors = tone === "primary"
       ? { base: 0xb8742d, hover: 0xd3923c, stroke: 0xe4b45e, text: "#fff0d2" }
       : tone === "danger"
@@ -785,6 +859,7 @@ export class HubScene extends Phaser.Scene {
       fontStyle: "bold",
       color: enabled ? colors.text : "#586166",
     }).setOrigin(0.5);
+    return button;
   }
 
   private drawPanel(x: number, y: number, width: number, height: number): void {

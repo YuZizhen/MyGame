@@ -19,27 +19,25 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 6. Failed moves leave the entire source state unchanged.
 7. Extraction settlement is produced as an immutable result before profile state is written.
 
-## MVP equipment definitions
+## 可选胸挂与背包
 
-### Assault rig
+在战前配装点击当前胸挂或背包，可预览网格并自由切换。突击胸挂和远征背包是默认组合，各型号都采用通用格，依靠尺寸、旋转和可用格判断是否放得下。切换前会检查整备物品是否能全部放入新组合。出战使用开始行动时锁定的组合，旧存档自动沿用默认组合。
 
-- One `3×3` grid with 9 cells and quick access for ammo and medicine.
-- `2×2` and `2×3` items can use contiguous free cells.
+| 胸挂 | 格数 | 格式 |
+| --- | ---: | --- |
+| 侦察胸挂 | 6 | 2×3 竖格 |
+| 突击胸挂 | 9 | 3×3 方格 |
+| 横式胸挂 | 10 | 5×2 横格 |
+| 重型胸挂 | 12 | 4×3 横格 |
+| 巡防胸挂 | 14 | 4×4 去掉右上、左下两角 |
 
-### Heavy rig
-
-- One `4×3` grid with 12 cells and quick access for ammo and medicine.
-
-### Light backpack
-
-- One `5×5` main pocket.
-- Lower capacity and a smaller movement penalty.
-
-### Expedition backpack
-
-- One `7×6` main pocket.
-- Accepts `2×3` red cargo.
-- Higher capacity and a larger movement penalty.
+| 背包 | 格数 | 格式 |
+| --- | ---: | --- |
+| 随行背包 | 20 | 4×5 竖格 |
+| 轻型背包 | 25 | 5×5 方格 |
+| 运输背包 | 32 | 8×4 宽格 |
+| 远征背包 | 42 | 7×6 横格 |
+| 山地背包 | 44 | 6×8 去掉四角 |
 
 ## MVP extraction rules
 

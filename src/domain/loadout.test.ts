@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ASSAULT_RIG,
+  CONTAINER_OPTIONS,
   EXPEDITION_BACKPACK,
   HEAVY_RIG,
   autoPlaceItem,
@@ -45,6 +46,31 @@ function expectPlaced<T>(result: { ok: true; value: T } | { ok: false; error: st
 }
 
 describe("container grid placement", () => {
+  it.each([
+    ["rig", [6, 9, 10, 12, 14]],
+    ["backpack", [20, 25, 32, 42, 44]],
+  ] as const)("offers five usable %s layouts with distinct capacities", (kind, capacities) => {
+    const definitions = CONTAINER_OPTIONS[kind];
+    expect(new Set(definitions.map(({ id }) => id)).size).toBe(5);
+    expect(definitions.map((definition) => containerCapacity(createEmptyContainer(definition, definition.id))))
+      .toEqual(capacities);
+    for (const definition of definitions) {
+      const cargo = item({ id: "cargo", width: 2, height: 3, tags: ["red_cargo", "valuable"] });
+      expect(autoPlaceItem(createEmptyContainer(definition, definition.id), cargo).ok).toBe(true);
+    }
+  });
+
+  it.each([
+    ["rig", "rig_patrol", 3],
+    ["backpack", "backpack_mountain", 0],
+  ] as const)("does not count or accept the cutout cells of %s", (kind, id, blockedX) => {
+    const definition = CONTAINER_OPTIONS[kind].find((entry) => entry.id === id)!;
+    const grid = createEmptyContainer(definition, id);
+    const loot = item({ id: "gem" });
+    expect(placeItem(grid, "main", loot, blockedX, 0)).toEqual({ ok: false, error: "item_outside_pocket" });
+    expect(placeItem(grid, "main", loot, 1, 0).ok).toBe(true);
+  });
+
   it("fits a 2x3 red item into the continuous nine-cell assault rig", () => {
     const rig = createEmptyContainer(ASSAULT_RIG, "rig-1");
     const redCargo = item({ id: "red-1", width: 2, height: 3, tags: ["red_cargo", "valuable"] });

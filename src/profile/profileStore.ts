@@ -1,15 +1,16 @@
 import {
-  ASSAULT_RIG,
-  EXPEDITION_BACKPACK,
   autoPlaceItem,
+  containerDefinition,
   createEmptyContainer,
   isAmmoType,
   itemCurrentValue,
   listContainerItems,
   mergeAmmoStacks,
   weaponSlotFor,
+  type ContainerChoice,
   type ExtractionResult,
   type ItemInstance,
+  type StoredContainerSlot,
 } from "../domain/loadout";
 import { quoteWorkshopRepair } from "../domain/armor";
 import { RELIC_STOCK } from "../domain/relicWeapons";
@@ -49,6 +50,7 @@ export interface PlayerProfile {
   processedTransactionIds: readonly string[];
   preparedItemIds: readonly string[];
   warehouse: readonly ItemInstance[];
+  containerChoice?: ContainerChoice;
   activeRun?: ActiveRunRecord;
   lastExtraction?: ExtractionRecord;
 }
@@ -57,6 +59,7 @@ export interface ActiveRunRecord {
   id: string;
   startedAt: number;
   deployedItems: readonly ItemInstance[];
+  containerChoice?: ContainerChoice;
 }
 
 export interface MarketCatalogItem {
@@ -221,12 +224,17 @@ function isExtractionRecord(value: unknown): value is ExtractionRecord {
   );
 }
 
+function isContainerChoice(value: unknown): value is ContainerChoice {
+  return isRecord(value) && typeof value.rig === "string" && typeof value.backpack === "string";
+}
+
 function isActiveRun(value: unknown): value is ActiveRunRecord {
   return isRecord(value)
     && typeof value.id === "string"
     && isFiniteNonNegative(value.startedAt)
     && Array.isArray(value.deployedItems)
-    && value.deployedItems.every(isItem);
+    && value.deployedItems.every(isItem)
+    && (value.containerChoice === undefined || isContainerChoice(value.containerChoice));
 }
 
 export function createDefaultProfile(): PlayerProfile {
@@ -276,6 +284,7 @@ function parseProfile(raw: string): ParseResult {
     !isStringArray(preparedItemIds) ||
     !Array.isArray(value.warehouse) ||
     !value.warehouse.every(isItem) ||
+    (value.containerChoice !== undefined && !isContainerChoice(value.containerChoice)) ||
     (value.activeRun !== undefined && !isActiveRun(value.activeRun)) ||
     (value.lastExtraction !== undefined && !isExtractionRecord(value.lastExtraction))
   ) {
@@ -441,6 +450,7 @@ export function applyExtraction(
     processedTransactionIds: profile.processedTransactionIds,
     preparedItemIds: profile.preparedItemIds.filter((id) => !deployedIds.has(id)),
     warehouse,
+    containerChoice: profile.containerChoice,
     activeRun: undefined,
     lastExtraction: {
       id: recordId,
@@ -528,13 +538,15 @@ export function preparedItems(profile: PlayerProfile): ItemInstance[] {
   return profile.warehouse.filter((item) => ids.has(item.id));
 }
 
-export function previewDeployment(items: readonly ItemInstance[]) {
+export function previewDeployment(items: readonly ItemInstance[], choice?: ContainerChoice) {
   const weapons = items.filter((item) => item.tags.includes("weapon"));
   if (weapons.filter((item) => weaponSlotFor(item) === "melee").length > 1
     || weapons.filter((item) => weaponSlotFor(item) === "ranged").length > 1
     || items.filter((item) => item.armorStats).length > 1) return undefined;
-  let rig = createEmptyContainer(ASSAULT_RIG, "deployment-check-rig");
-  let backpack = createEmptyContainer(EXPEDITION_BACKPACK, "deployment-check-backpack");
+  const rigDefinition = containerDefinition("rig", choice?.rig);
+  const backpackDefinition = containerDefinition("backpack", choice?.backpack);
+  let rig = createEmptyContainer(rigDefinition, `equipped_${rigDefinition.id}`);
+  let backpack = createEmptyContainer(backpackDefinition, `equipped_${backpackDefinition.id}`);
   for (const item of items) {
     if (item.tags.includes("weapon") || item.armorStats) continue;
     const rigPlacement = autoPlaceItem(rig, item);
@@ -547,6 +559,22 @@ export function previewDeployment(items: readonly ItemInstance[]) {
     backpack = backpackPlacement.value;
   }
   return { rig, backpack };
+}
+
+export function commitContainerChoice(storage: StorageAdapter, kind: StoredContainerSlot, id: string): ProfileTransactionResult {
+  const loaded = loadWritableProfile(storage);
+  if ("ok" in loaded) return loaded;
+  if (loaded.profile.activeRun) return { ok: false, error: "active_run_exists" };
+  if (containerDefinition(kind, id).id !== id) return { ok: false, error: "invalid_selection" };
+  const choice: ContainerChoice = {
+    rig: containerDefinition("rig", loaded.profile.containerChoice?.rig).id,
+    backpack: containerDefinition("backpack", loaded.profile.containerChoice?.backpack).id,
+    [kind]: id,
+  };
+  if (!previewDeployment(preparedItems(loaded.profile), choice)) return { ok: false, error: "invalid_selection" };
+  const profile = { ...loaded.profile, revision: loaded.profile.revision + 1, containerChoice: choice };
+  if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
+  return { ok: true, profile, loadStatus: loaded.status };
 }
 
 export function commitPreparedToggle(storage: StorageAdapter, itemId: string, options?: { fitForDeployment: true }): ProfileTransactionResult {
@@ -568,7 +596,7 @@ export function commitPreparedToggle(storage: StorageAdapter, itemId: string, op
     revision: loaded.profile.revision + 1,
     preparedItemIds: nextIds,
   };
-  if (options && !selected && !previewDeployment(preparedItems(profile))) return { ok: false, error: "invalid_selection" };
+  if (options && !selected && !previewDeployment(preparedItems(profile), profile.containerChoice)) return { ok: false, error: "invalid_selection" };
   if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
   return { ok: true, profile, item: cloneItem(item), loadStatus: loaded.status };
 }
@@ -579,7 +607,7 @@ export function commitRunStart(storage: StorageAdapter, runId: string, startedAt
   if (loaded.profile.activeRun) return { ok: false, error: "active_run_exists" };
   const selectedIds = new Set(loaded.profile.preparedItemIds);
   const deployedItems = preparedItems(loaded.profile).map(cloneItem);
-  if (deployedItems.length !== selectedIds.size || !previewDeployment(deployedItems)) {
+  if (deployedItems.length !== selectedIds.size || !previewDeployment(deployedItems, loaded.profile.containerChoice)) {
     return { ok: false, error: "invalid_selection" };
   }
   const profile: PlayerProfile = {
@@ -587,7 +615,7 @@ export function commitRunStart(storage: StorageAdapter, runId: string, startedAt
     revision: loaded.profile.revision + 1,
     preparedItemIds: [],
     warehouse: loaded.profile.warehouse.filter((item) => !selectedIds.has(item.id)).map(cloneItem),
-    activeRun: { id: runId, startedAt, deployedItems },
+    activeRun: { id: runId, startedAt, deployedItems, containerChoice: loaded.profile.containerChoice },
   };
   if (!saveProfile(storage, profile)) return { ok: false, error: "storage_unavailable" };
   return { ok: true, profile, loadStatus: loaded.status };

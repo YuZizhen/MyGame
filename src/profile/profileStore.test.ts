@@ -16,6 +16,7 @@ import {
   PROFILE_TEMP_KEY,
   MARKET_SELL_RATES,
   applyExtraction,
+  commitContainerChoice,
   commitMarketPurchase,
   commitPreparedToggle,
   commitExtraction,
@@ -26,6 +27,7 @@ import {
   commitWarehouseArmorRepair,
   commitWarehouseAmmoMerge,
   loadProfile,
+  previewDeployment,
   saveProfile,
   sellWarehouseItem,
   warehouseSaleValue,
@@ -142,6 +144,42 @@ function populatedLoadout(): LoadoutState {
     backpack: backpackPlacement.value,
   };
 }
+
+describe("container choice", () => {
+  it("uses the default containers for old saves and snapshots custom gear for a raid", () => {
+    const storage = new MemoryStorage();
+    saveProfile(storage, createDefaultProfile());
+    const defaults = previewDeployment([]);
+    expect(defaults?.rig.definitionId).toBe(ASSAULT_RIG.id);
+    expect(defaults?.backpack.definitionId).toBe(EXPEDITION_BACKPACK.id);
+
+    expect(commitContainerChoice(storage, "rig", "rig_patrol").ok).toBe(true);
+    expect(commitContainerChoice(storage, "backpack", "backpack_mountain").ok).toBe(true);
+    const choice = { rig: "rig_patrol", backpack: "backpack_mountain" };
+    expect(loadProfile(storage).profile.containerChoice).toEqual(choice);
+    const started = commitRunStart(storage, "custom-gear", 15);
+    if (!started.ok) throw new Error(started.error);
+    expect(loadProfile(storage).profile.activeRun?.containerChoice).toEqual(choice);
+    expect(commitContainerChoice(storage, "rig", ASSAULT_RIG.id)).toEqual({ ok: false, error: "active_run_exists" });
+    const packed = previewDeployment([], started.profile.activeRun?.containerChoice)!;
+    const extracted = applyExtraction(started.profile, settleExtraction(packed, "drop_pack"), 20, "custom-gear");
+    expect(extracted.containerChoice).toEqual(choice);
+    expect(extracted.lastExtraction?.droppedContainerIds).toEqual([packed.backpack.id]);
+  });
+
+  it("leaves the current selection intact when a different shape cannot fit prepared cargo", () => {
+    const storage = new MemoryStorage();
+    const cargo = { ...item("wide-cargo", 50), width: 7, height: 5 };
+    saveProfile(storage, { ...createDefaultProfile(), warehouse: [cargo] });
+    expect(commitContainerChoice(storage, "backpack", EXPEDITION_BACKPACK.id).ok).toBe(true);
+    expect(commitPreparedToggle(storage, cargo.id, { fitForDeployment: true }).ok).toBe(true);
+    const previous = loadProfile(storage).profile;
+    expect(commitContainerChoice(storage, "backpack", "backpack_mountain")).toEqual({ ok: false, error: "invalid_selection" });
+    expect(commitContainerChoice(storage, "rig", "backpack_transport")).toEqual({ ok: false, error: "invalid_selection" });
+    expect(loadProfile(storage).profile).toEqual(previous);
+    expect(commitRunStart(storage, "wide-gear", 15).ok).toBe(true);
+  });
+});
 
 describe("profile persistence", () => {
   it("round-trips a versioned profile through the write-ahead key", () => {

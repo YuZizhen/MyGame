@@ -46,6 +46,7 @@ import {
   commitRunLoss,
   createDefaultProfile,
   loadProfile,
+  previewDeployment,
   type PlayerProfile,
   type ProfileLoadStatus,
 } from "../profile/profileStore";
@@ -620,10 +621,14 @@ export class GameScene extends Phaser.Scene {
   private applyActiveRunLoadout(): void {
     const loaded = loadProfile(window.localStorage);
     if (loaded.profile.activeRun?.id !== this.runId) return;
-    for (const deployedItem of loaded.profile.activeRun.deployedItems) {
-      const item = deployedItem.maxQuantity && deployedItem.quantity !== undefined
+    const items = loaded.profile.activeRun.deployedItems.map((deployedItem) =>
+      deployedItem.maxQuantity && deployedItem.quantity !== undefined
         ? { ...deployedItem, deployedAmmoValue: deployedItem.value * deployedItem.quantity / deployedItem.maxQuantity }
-        : deployedItem;
+        : deployedItem);
+    const packed = previewDeployment(items, loaded.profile.activeRun.containerChoice);
+    if (!packed) return;
+    this.loadout = { ...this.loadout, ...packed };
+    for (const item of items) {
       if (item.armorStats) {
         this.loadout = { ...this.loadout, armor: item };
         continue;
@@ -632,15 +637,6 @@ export class GameScene extends Phaser.Scene {
         const property = weaponSlotFor(item) === "ranged" ? "rangedWeapon" : "weapon";
         this.loadout = { ...this.loadout, [property]: { ...item, tags: [...item.tags], weaponStats: item.weaponStats ? { ...item.weaponStats } : undefined } };
         continue;
-      }
-      const rigPlacement = autoPlaceItem(this.loadout.rig, item);
-      if (rigPlacement.ok) {
-        this.loadout = { ...this.loadout, rig: rigPlacement.value };
-        continue;
-      }
-      if (this.loadout.backpack) {
-        const backpackPlacement = autoPlaceItem(this.loadout.backpack, item);
-        if (backpackPlacement.ok) this.loadout = { ...this.loadout, backpack: backpackPlacement.value };
       }
     }
   }

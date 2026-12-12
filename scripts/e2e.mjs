@@ -227,8 +227,40 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.preparedItemIds.length === 2);
   await clickGamePoint(933, 629);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.preparedItemIds.length === 1);
+  for (const [kind, id, expectedCapacity, x] of [
+    ["rig", "rig_patrol", 14, 338],
+    ["backpack", "backpack_mountain", 44, 532],
+  ]) {
+    await clickGamePoint(x, 584);
+    await page.waitForFunction((kind) => {
+      const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
+      return hub.preparationContainer === kind && hub.objects.filter((object) => object.name?.startsWith("container-option:")).length === 5;
+    }, kind);
+    const card = await page.evaluate((id) => {
+      const option = window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName(`container-option:${id}`);
+      return { x: option.x + option.width / 2, y: option.y + option.height / 2 };
+    }, id);
+    await clickGamePoint(card.x, card.y);
+    await page.waitForFunction(({ kind, id, expectedCapacity }) => {
+      const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
+      const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
+      return profile.containerChoice?.[kind] === id && hub.objects.some((object) => object.text?.endsWith(`0/${expectedCapacity}  ›`));
+    }, { kind, id, expectedCapacity });
+    await saveArtworkPreview(`ashen-container-${kind}.png`);
+  }
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("HubScene").preparationContainer);
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));
+  assert(await page.evaluate(() => {
+    const { rig, backpack, rangedWeapon } = window.__ASHEN_GAME__.scene.getScene("GameScene").loadout;
+    const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
+    const capacity = (container) => container.pockets[0].definition.mask.flat().filter(Boolean).length;
+    return rig.definitionId === "rig_patrol" && capacity(rig) === 14
+      && backpack.definitionId === "backpack_mountain" && capacity(backpack) === 44
+      && profile.activeRun.containerChoice?.rig === rig.definitionId && profile.activeRun.containerChoice?.backpack === backpack.definitionId
+      && rangedWeapon?.definitionId === "service_pistol";
+  }), "The container choices and prepared weapon did not carry from the hub into the raid");
   assert(await page.evaluate(() => {
     const game = window.__ASHEN_GAME__;
     const scene = game.scene.getScene("GameScene");
