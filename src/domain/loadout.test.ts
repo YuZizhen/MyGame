@@ -3,7 +3,6 @@ import {
   ASSAULT_RIG,
   EXPEDITION_BACKPACK,
   HEAVY_RIG,
-  LIGHT_BACKPACK,
   autoPlaceItem,
   containerCapacity,
   containerUsedCells,
@@ -45,22 +44,24 @@ function expectPlaced<T>(result: { ok: true; value: T } | { ok: false; error: st
   return result.value;
 }
 
-describe("independent pocket placement", () => {
-  it("rejects a 2x3 red item even when the rig has enough total free cells", () => {
+describe("container grid placement", () => {
+  it("fits a 2x3 red item into the continuous nine-cell assault rig", () => {
     const rig = createEmptyContainer(ASSAULT_RIG, "rig-1");
     const redCargo = item({ id: "red-1", width: 2, height: 3, tags: ["red_cargo", "valuable"] });
 
-    const result = placeItem(rig, "magazine_left", redCargo, 0, 0);
+    const result = expectPlaced(placeItem(rig, "main", redCargo, 1, 0));
 
-    expect(result).toEqual({ ok: false, error: "item_not_accepted" });
+    expect(containerCapacity(result)).toBe(9);
+    expect(containerUsedCells(result)).toBe(6);
+    expect(result.pockets[0].placements[0]).toMatchObject({ item: redCargo, x: 1, y: 0 });
     expect(rig.pockets.every((pocket) => pocket.placements.length === 0)).toBe(true);
   });
 
-  it("does not let a tag-compatible item cross a pocket boundary", () => {
+  it("does not let an item cross the edge of the rig grid", () => {
     const rig = createEmptyContainer(ASSAULT_RIG, "rig-1");
     const medicine = item({ id: "medicine-1", width: 2, height: 1, tags: ["medicine"] });
 
-    const result = placeItem(rig, "medicine", medicine, 0, 0);
+    const result = placeItem(rig, "main", medicine, 2, 0);
 
     expect(result).toEqual({ ok: false, error: "item_outside_pocket" });
   });
@@ -93,19 +94,17 @@ describe("independent pocket placement", () => {
     const rig = createEmptyContainer(ASSAULT_RIG, "rig-1");
     const horizontalMagazine = item({ id: "mag-1", width: 2, height: 1, tags: ["ammo"] });
 
-    const unrotated = placeItem(rig, "tactical_left", horizontalMagazine, 0, 0, false);
-    const rotated = placeItem(rig, "tactical_left", horizontalMagazine, 0, 0, true);
+    const unrotated = placeItem(rig, "main", horizontalMagazine, 2, 0, false);
+    const rotated = placeItem(rig, "main", horizontalMagazine, 2, 0, true);
 
     expect(unrotated).toEqual({ ok: false, error: "item_outside_pocket" });
     expect(rotated.ok).toBe(true);
   });
 
-  it("auto-places a 2x3 red item in a backpack but not in an assault rig", () => {
+  it("auto-places a 2x3 red item in the backpack", () => {
     const redCargo = item({ id: "red-1", width: 2, height: 3, tags: ["red_cargo", "valuable"] });
-    const rigResult = autoPlaceItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), redCargo);
     const backpackResult = autoPlaceItem(createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"), redCargo);
 
-    expect(rigResult.ok).toBe(false);
     expect(backpackResult.ok).toBe(true);
     if (backpackResult.ok) {
       expect(containerCapacity(backpackResult.value)).toBe(42);
@@ -113,23 +112,13 @@ describe("independent pocket placement", () => {
     }
   });
 
-  it("rejects every red cargo size from every rig by rule rather than by shape", () => {
-    for (const definition of [ASSAULT_RIG, HEAVY_RIG]) {
-      for (const [width, height] of [[1, 1], [2, 2], [2, 3]] as const) {
-        const result = autoPlaceItem(
-          createEmptyContainer(definition, `${definition.id}-${width}-${height}`),
-          item({ id: `red-${definition.id}-${width}-${height}`, width, height, tags: ["red_cargo", "valuable"] }),
-        );
-        expect(result).toEqual({ ok: false, error: "item_not_accepted" });
-      }
-    }
-
-    for (const definition of [LIGHT_BACKPACK, EXPEDITION_BACKPACK]) {
-      const result = autoPlaceItem(
-        createEmptyContainer(definition, `${definition.id}-red`),
-        item({ id: `red-${definition.id}`, width: 2, height: 2, tags: ["red_cargo", "valuable"] }),
-      );
-      expect(result.ok).toBe(true);
+  it.each([ASSAULT_RIG, HEAVY_RIG])("auto-places every item category into $id", (definition) => {
+    for (const tag of ["weapon", "ammo", "medicine", "tactical", "tool", "armor", "valuable", "red_cargo"] as const) {
+      const rig = expectPlaced(autoPlaceItem(
+        createEmptyContainer(definition, "rig-1"),
+        item({ id: tag, width: 2, height: 2, tags: [tag] }),
+      ));
+      expect(listContainerItems(rig).map((entry) => entry.id)).toEqual([tag]);
     }
   });
 });
@@ -237,20 +226,19 @@ describe("cross-container transactions", () => {
     }
   });
 
-  it("leaves both containers unchanged when the target rejects the item", () => {
+  it("leaves both containers unchanged when the rig has no contiguous space", () => {
     const cargo = item({ id: "cargo", width: 2, height: 2, tags: ["valuable"] });
     const backpack = expectPlaced(
       placeItem(createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"), "main", cargo, 0, 0),
     );
-    const loadout: LoadoutState = {
-      rig: createEmptyContainer(ASSAULT_RIG, "rig-1"),
-      backpack,
-    };
+    const strip = item({ id: "strip", width: 3, tags: ["weapon"] });
+    const rig = expectPlaced(placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "main", strip, 0, 1));
+    const loadout: LoadoutState = { rig, backpack };
 
     const result = moveStoredItem(loadout, cargo.id, "backpack", "rig");
 
     expect(result.ok).toBe(false);
-    expect(listContainerItems(loadout.rig)).toEqual([]);
+    expect(listContainerItems(loadout.rig)).toEqual([strip]);
     expect(listContainerItems(loadout.backpack!).map((entry) => entry.id)).toEqual(["cargo"]);
   });
 
@@ -310,44 +298,49 @@ describe("cross-container transactions", () => {
     ]);
   });
 
-  it("keeps rig acceptance rules when dragging to an exact slot", () => {
-    const cargo = item({ id: "red-cargo", tags: ["red_cargo", "valuable"] });
+  it("moves red cargo to the exact rig position and retains it during drop-pack extraction", () => {
+    const cargo = item({ id: "red-cargo", width: 2, height: 3, tags: ["red_cargo", "valuable"], corruption: 30 });
+    const carried = item({ id: "bag-loot" });
+    const withCargo = expectPlaced(placeItem(createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"), "main", cargo, 0, 0));
     const backpack = expectPlaced(
-      placeItem(createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"), "main", cargo, 0, 0),
+      placeItem(withCargo, "main", carried, 2, 0),
     );
     const loadout: LoadoutState = {
       rig: createEmptyContainer(ASSAULT_RIG, "rig-1"),
       backpack,
     };
 
-    const result = moveStoredItemToPosition(loadout, cargo.id, "backpack", "rig", "medicine", 0, 0);
+    const moved = expectPlaced(moveStoredItemToPosition(loadout, cargo.id, "backpack", "rig", "main", 1, 0));
+    const extracted = settleExtraction(moved, "drop_pack");
 
-    expect(result).toEqual({ ok: false, error: "item_not_accepted" });
-    expect(listContainerItems(loadout.backpack!).map((entry) => entry.id)).toEqual(["red-cargo"]);
+    expect(moved.rig.pockets[0].placements[0]).toMatchObject({ x: 1, y: 0, item: cargo });
+    expect(extracted.retainedItemIds).toEqual([cargo.id]);
+    expect(extracted.droppedItemIds).toEqual([carried.id]);
+    expect(extracted.corruptionAfter).toBe(30);
+    expect(listContainerItems(loadout.backpack!)).toEqual([cargo, carried]);
   });
 
-  it("moves compatible items across containers and between exact rig pockets", () => {
+  it("moves items across containers and repositions them inside the rig", () => {
     const medicine = item({ id: "medicine", tags: ["medicine"] });
     const magazine = item({ id: "magazine", width: 2, height: 1, tags: ["ammo"] });
     const backpack = expectPlaced(
       placeItem(createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"), "main", medicine, 0, 0),
     );
     const rig = expectPlaced(
-      placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "magazine_left", magazine, 0, 0),
+      placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "main", magazine, 0, 0),
     );
     const loadout: LoadoutState = { rig, backpack };
 
     const movedMedicine = expectPlaced(
-      moveStoredItemToPosition(loadout, medicine.id, "backpack", "rig", "medicine", 0, 0),
+      moveStoredItemToPosition(loadout, medicine.id, "backpack", "rig", "main", 2, 0),
     );
     const movedMagazine = expectPlaced(
-      moveStoredItemToPosition(movedMedicine, magazine.id, "rig", "rig", "magazine_right", 0, 0),
+      moveStoredItemToPosition(movedMedicine, magazine.id, "rig", "rig", "main", 0, 2),
     );
 
-    expect(movedMagazine.rig.pockets.find((pocket) => pocket.definition.id === "medicine")?.placements[0].item.id)
-      .toBe("medicine");
-    expect(movedMagazine.rig.pockets.find((pocket) => pocket.definition.id === "magazine_right")?.placements[0])
-      .toMatchObject({ x: 0, y: 0, rotated: false });
+    expect(movedMagazine.rig.pockets[0].placements).toMatchObject([
+      { item: medicine, x: 2, y: 0 }, { item: magazine, x: 0, y: 2, rotated: false },
+    ]);
     expect(listContainerItems(movedMagazine.backpack!)).toEqual([]);
   });
 
@@ -373,7 +366,7 @@ describe("cross-container transactions", () => {
 
   it("removes an item immutably and detects duplicate loadout IDs", () => {
     const duplicate = item({ id: "duplicate", tags: ["medicine"] });
-    const rig = expectPlaced(placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "medicine", duplicate, 0, 0));
+    const rig = expectPlaced(placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "main", duplicate, 0, 0));
     const backpack = expectPlaced(
       placeItem(createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"), "main", duplicate, 0, 0),
     );
@@ -407,12 +400,12 @@ describe("cross-container transactions", () => {
 
   it("keeps the original placement when an in-place rotation would leave its pocket", () => {
     const magazine = item({ id: "magazine", width: 1, height: 2, tags: ["ammo"] });
-    const rig = expectPlaced(placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "magazine_left", magazine, 0, 0, true));
+    const rig = expectPlaced(placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "main", magazine, 1, 2, true));
 
     const result = rotateItemInPlace(rig, magazine.id);
 
     expect(result).toEqual({ ok: false, error: "item_outside_pocket" });
-    expect(rig.pockets[0].placements[0]).toMatchObject({ rotated: true, x: 0, y: 0 });
+    expect(rig.pockets[0].placements[0]).toMatchObject({ rotated: true, x: 1, y: 2 });
   });
 
   it("returns a discarded item while leaving the source loadout immutable", () => {
@@ -440,7 +433,7 @@ describe("extraction settlement", () => {
   function populatedLoadout(): LoadoutState {
     const rigItem = item({ id: "medicine", tags: ["medicine"], corruption: 2 });
     const cargo = item({ id: "red-cargo", width: 2, height: 3, tags: ["red_cargo", "valuable"], corruption: 30 });
-    const rig = expectPlaced(placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "medicine", rigItem, 0, 0));
+    const rig = expectPlaced(placeItem(createEmptyContainer(ASSAULT_RIG, "rig-1"), "main", rigItem, 0, 0));
     const backpack = expectPlaced(placeItem(createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"), "main", cargo, 0, 0));
     return {
       weapon: item({

@@ -13,10 +13,10 @@ describe("describeItem", () => {
     expect(result.purpose).toContain("可装备");
   });
 
-  it("warns that red cargo is lost during a drop-pack extraction", () => {
+  it("explains how the rig retains red cargo during a drop-pack extraction", () => {
     const result = describeItem({ templateId: "warden_idol", tags: ["red_cargo", "valuable"], rarity: "red" });
     expect(result.category).toBe("赤红贵重品");
-    expect(result.purpose).toContain("丢包撤离");
+    expect(result.purpose).toContain("胸挂中可随丢包撤离带出");
   });
 
   it("states honestly when armor is not yet equippable", () => {

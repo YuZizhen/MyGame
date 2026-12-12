@@ -119,7 +119,7 @@ function item(id: string, value: number, corruption = 0): ItemInstance {
 function populatedLoadout(): LoadoutState {
   const rigPlacement = placeItem(
     createEmptyContainer(ASSAULT_RIG, "rig-1"),
-    "medicine",
+    "main",
     { ...item("medicine", 15, 2), tags: ["medicine"] },
     0,
     0,
@@ -471,7 +471,7 @@ describe("deployment transactions", () => {
   });
 
   it("returns deployed gear on extraction without counting its purchase value as loot", () => {
-    const rigPlacement = placeItem(createEmptyContainer(ASSAULT_RIG, "rig-return"), "magazine_left", ammo, 0, 0);
+    const rigPlacement = placeItem(createEmptyContainer(ASSAULT_RIG, "rig-return"), "main", ammo, 0, 0);
     if (!rigPlacement.ok) throw new Error("fixture placement failed");
     const profile = {
       ...createDefaultProfile(),

@@ -369,7 +369,7 @@ try {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     scene.hp = 50;
     scene.loadout.rangedWeapon.corruption = 12;
-    const medicinePocket = scene.loadout.rig.pockets.find((pocket) => pocket.definition.id === "medicine");
+    const medicinePocket = scene.loadout.rig.pockets[0];
     medicinePocket.placements = [{
       x: 0, y: 0, rotated: false,
       item: { id: "qa-bandage", definitionId: "field_bandage", name: "战地绷带", width: 1, height: 1, tags: ["medicine"], value: 16, corruption: 0, medicalStats: { healAmount: 25, useTimeMs: 900 } },
@@ -410,7 +410,7 @@ try {
       id: "qa-pistol", definitionId: "service_pistol", name: "制式手枪", width: 1, height: 2, tags: ["weapon"], value: 95, corruption: 12,
       weaponStats: { kind: "ranged", damage: 20, attackIntervalMs: 320, critChance: 0, range: 720, magazineSize: 12, loadedAmmo: 0, reloadMs: 1200, ammoType: "light" },
     };
-    const ammoPocket = scene.loadout.rig.pockets.find((pocket) => pocket.definition.id === "magazine_left");
+    const ammoPocket = scene.loadout.rig.pockets[0];
     ammoPocket.placements = [{
       x: 0, y: 0, rotated: false,
       item: { id: "qa-ammo", definitionId: "light_ammo", name: "轻型弹药", width: 1, height: 1, tags: ["ammo"], value: 36, corruption: 0, quantity: 60, maxQuantity: 60, ammoType: "light" },
@@ -574,7 +574,7 @@ try {
   await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     Object.assign(scene.chests[0].loot[2], { templateId: "warden_idol", name: "守门人赤红雕像", icon: "relic",
-      width: 2, height: 3, rarity: "red" });
+      width: 2, height: 3, rarity: "red", tags: ["red_cargo", "valuable"] });
   });
   await saveArtworkPreview("ashen-chest-prop.png");
   await page.keyboard.down("e");
@@ -703,6 +703,23 @@ try {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return !scene.pendingDiscard && scene.activeLootChest.loot.some((item) => item.instanceId === itemId);
   }, returnedItemId);
+  await page.evaluate(({ largeId }) => {
+    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
+    hud.children.getByName(`chest-item:${largeId}`).emit("pointerdown");
+  }, searchedChestLootBefore);
+  await clickHudLabel(page, "拾取到胸挂");
+  await page.waitForFunction(({ largeId }) => {
+    const game = window.__ASHEN_GAME__;
+    const scene = game.scene.getScene("GameScene");
+    const hud = game.scene.getScene("HudScene");
+    const [grid] = scene.loadout.rig.pockets;
+    const cargo = grid.placements.find(({ item }) => item.id === `${scene.runId}:${largeId}`)?.item;
+    return scene.loadout.rig.pockets.length === 1 && grid.definition.width === 3 && grid.definition.height === 3
+      && cargo?.width === 2 && cargo.height === 3 && cargo.tags.includes("red_cargo")
+      && !scene.activeLootChest.loot.some((item) => item.id === largeId)
+      && hud.lootObjects.some((object) => object.text === "6/9");
+  }, searchedChestLootBefore);
+  await saveArtworkPreview("ashen-rig-grid.png");
   await page.evaluate(() => {
     const game = window.__ASHEN_GAME__;
     const chest = game.scene.getScene("GameScene").activeLootChest;
@@ -1268,7 +1285,7 @@ try {
       tags: ["armor"], value: 210, corruption: 0,
       armorStats: { tier: 3, currentDurability: 0, maxDurability: 90, damageReduction: 0.55 },
     };
-    scene.loadout.rig.pockets.find((pocket) => pocket.definition.id === "tactical_left").placements = [{
+    scene.loadout.rig.pockets[0].placements = [{
       x: 0, y: 0, rotated: false,
       item: {
         id: "patch", definitionId: "patch_kit", name: "简易甲修", width: 1, height: 1,

@@ -163,25 +163,14 @@ export const ASSAULT_RIG: ContainerDefinition = {
   id: "rig_assault",
   name: "突击胸挂",
   kind: "rig",
-  pockets: [
-    { id: "magazine_left", offsetX: 0, offsetY: 0, width: 2, height: 1, acceptedTags: ["ammo"], quickAccess: true },
-    { id: "magazine_right", offsetX: 3, offsetY: 0, width: 2, height: 1, acceptedTags: ["ammo"], quickAccess: true },
-    { id: "tactical_left", offsetX: 0, offsetY: 2, width: 1, height: 2, acceptedTags: ["ammo", "medicine", "tactical"], quickAccess: true },
-    { id: "tactical_right", offsetX: 2, offsetY: 2, width: 1, height: 2, acceptedTags: ["ammo", "medicine", "tactical"], quickAccess: true },
-    { id: "medicine", offsetX: 4, offsetY: 2, width: 1, height: 1, acceptedTags: ["medicine"], quickAccess: true },
-  ],
+  pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 3, height: 3, quickAccess: true }],
 };
 
 export const HEAVY_RIG: ContainerDefinition = {
   id: "rig_heavy",
   name: "重型胸挂",
   kind: "rig",
-  pockets: [
-    { id: "utility_large", offsetX: 0, offsetY: 0, width: 2, height: 2, acceptedTags: ["ammo", "medicine", "tactical", "tool", "armor", "valuable"] },
-    { id: "utility_top", offsetX: 3, offsetY: 0, width: 2, height: 1, acceptedTags: ["ammo", "medicine", "tactical", "tool", "valuable"], quickAccess: true },
-    { id: "utility_bottom", offsetX: 3, offsetY: 2, width: 2, height: 1, acceptedTags: ["ammo", "medicine", "tactical", "tool", "valuable"] },
-    { id: "tactical", offsetX: 6, offsetY: 0, width: 1, height: 2, acceptedTags: ["ammo", "medicine", "tactical"], quickAccess: true },
-  ],
+  pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 4, height: 3, quickAccess: true }],
 };
 
 export const LIGHT_BACKPACK: ContainerDefinition = {
@@ -288,9 +277,6 @@ export function placeItem(
     return { ok: false, error: "invalid_item_size" };
   }
   if (!Number.isInteger(x) || !Number.isInteger(y)) return { ok: false, error: "item_outside_pocket" };
-  if (container.kind === "rig" && item.tags.includes("red_cargo")) {
-    return { ok: false, error: "item_not_accepted" };
-  }
   if (listContainerItems(container).some((existing) => existing.id === item.id)) {
     return { ok: false, error: "duplicate_item" };
   }
@@ -351,9 +337,6 @@ export function autoPlaceItem(
   item: ItemInstance,
   allowRotation = true,
 ): LoadoutResult<ContainerState> {
-  if (container.kind === "rig" && item.tags.includes("red_cargo")) {
-    return { ok: false, error: "item_not_accepted" };
-  }
   let targetContainer = container;
   let targetItem = item;
   if (listContainerItems(container).some((existing) => existing.id === item.id)) {

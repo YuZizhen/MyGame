@@ -3,7 +3,7 @@
 ## Terminology
 
 - **Weapon slot**: an equipped slot outside every storage container. It only accepts weapon-tagged items.
-- **Rig**: a retained combat container made of independent pockets. It favors ammunition, medicine, and tactical items.
+- **Rig** · A smaller retained container with one continuous grid. Any item category can use available cells, including red cargo.
 - **Backpack**: a larger loot container made of independent pockets or a large main compartment. Drop-pack extraction leaves the backpack and all of its contents behind.
 - **Pocket**: an isolated placement region. An item may never cross from one pocket into another, even when the combined free-cell count would be sufficient.
 
@@ -15,7 +15,7 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 2. An item exists in exactly one location: weapon slot, one pocket placement, chest, warehouse, or dropped world state.
 3. A placement belongs to exactly one pocket.
 4. A placement must remain inside its pocket mask and cannot overlap another placement.
-5. Accepted item tags are validated by the target slot or pocket.
+5. Equipped slots validate item type. Placement in a universal storage grid depends on item dimensions and available cells.
 6. Failed moves leave the entire source state unchanged.
 7. Extraction settlement is produced as an immutable result before profile state is written.
 
@@ -23,17 +23,12 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 
 ### Assault rig
 
-- Two `2×1` magazine pockets.
-- Two `1×2` tactical pockets.
-- One `1×1` medicine pocket.
-- No pocket can accept `2×2` or `2×3` cargo.
+- One `3×3` grid with 9 cells and quick access for ammo and medicine.
+- `2×2` and `2×3` items can use contiguous free cells.
 
 ### Heavy rig
 
-- One `2×2` utility pocket.
-- Two `2×1` pockets.
-- One `1×2` tactical pocket.
-- Higher retained capacity, with a later movement penalty.
+- One `4×3` grid with 12 cells and quick access for ammo and medicine.
 
 ### Light backpack
 
@@ -72,13 +67,14 @@ Death and insurance rules are intentionally separate from drop-pack extraction a
 - `1×2`: magazines, long medicine, compact weapons.
 - `2×1`: tools, helmets, horizontal valuables.
 - `2×2`: armor plates and large relics.
-- `2×3`: red valuables; backpack-only in the initial ruleset.
+- `2×3` · Red valuables occupy six cells in either grid.
 
 ## UI contract
 
 - Weapon slot appears separately.
 - Rig and backpack render side by side at equal hierarchy.
 - Both use a shared pocket renderer.
+- Revealed chest items have pickup actions for either the rig or the backpack. Double-clicking defaults to the backpack.
 - Pocket boundaries remain visible; items cannot visually bridge gaps.
 - Extraction preview explicitly lists retained and dropped instances before confirmation.
 

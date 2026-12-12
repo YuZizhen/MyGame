@@ -152,7 +152,7 @@ export function describeItem(item: PresentableItem): ItemPresentation {
     return {
       category: "赤红贵重品",
       rarityLabel,
-      purpose: "高价值腐化货物，只能放入背包；丢包撤离时会失去。",
+      purpose: "高价值腐化货物。可存入胸挂或背包，放在胸挂中可随丢包撤离带出。",
       flavor: FLAVOR_BY_DEFINITION[definitionId] ?? "来源不明的高价值腐化物。",
     };
   }
@@ -219,7 +219,7 @@ export function describeItem(item: PresentableItem): ItemPresentation {
     return {
       category: "战术物资",
       rarityLabel,
-      purpose: "可放入胸挂战术口袋；主动使用功能将在后续版本开放。",
+      purpose: "可放入胸挂或背包。主动使用功能将在后续版本开放。",
       flavor: FLAVOR_BY_DEFINITION[definitionId] ?? "适合战术行动的炼金或机械物资。",
     };
   }

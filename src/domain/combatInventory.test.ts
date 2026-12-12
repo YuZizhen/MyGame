@@ -29,8 +29,7 @@ function placedLoadout(items: ItemInstance[]): LoadoutState {
   let backpack = createEmptyContainer(EXPEDITION_BACKPACK, "bag");
   for (const [index, entry] of items.entries()) {
     const target = index === 0 ? rig : backpack;
-    const rigPocket = entry.tags.includes("medicine") ? "medicine" : "magazine_left";
-    const result = placeItem(target, index === 0 ? rigPocket : "main", entry, index === 0 ? 0 : index - 1, 0);
+    const result = placeItem(target, "main", entry, index === 0 ? 0 : index - 1, 0);
     if (!result.ok) throw new Error(result.error);
     if (index === 0) rig = result.value;
     else backpack = result.value;

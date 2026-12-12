@@ -1383,7 +1383,7 @@ export class GameScene extends Phaser.Scene {
     this.emitLootState();
   }
 
-  private handleLootTake(payload: { chestId: string; itemId: string }): void {
+  private handleLootTake(payload: { chestId: string; itemId: string; target?: StoredContainerSlot }): void {
     const chest = this.chests.find((entry) => entry.id === payload.chestId);
     const item = chest?.loot.find((entry) => entry.id === payload.itemId);
     if (!chest || !item) return;
@@ -1391,23 +1391,26 @@ export class GameScene extends Phaser.Scene {
       this.startLootItemSearch(chest, item);
       return;
     }
-    if (!this.loadout.backpack) {
-      this.showLoadoutMessage("当前未装备背包");
+    const target = payload.target ?? "backpack";
+    const label = target === "rig" ? "胸挂" : "背包";
+    const container = this.loadout[target];
+    if (!container) {
+      this.showLoadoutMessage(`当前未装备${label}`);
       return;
     }
     const itemInstance = this.toItemInstance(item);
-    const placement = autoPlaceItem(this.loadout.backpack, itemInstance);
+    const placement = autoPlaceItem(container, itemInstance);
     if (!placement.ok) {
-      this.showLoadoutMessage(`背包空间不足：需要 ${item.width}×${item.height}`);
+      this.showLoadoutMessage(`${label}空间不足 · 需要 ${item.width}×${item.height} 格`);
       this.game.events.emit("audio:event", "loot.item.pickup_failed");
       return;
     }
-    this.loadout = { ...this.loadout, backpack: placement.value };
+    this.loadout = { ...this.loadout, [target]: placement.value };
     chest.loot = chest.loot.filter((entry) => entry.id !== item.id);
     chest.revealedItemIds.delete(item.id);
     this.game.events.emit("audio:event", "loot.item.pickup", { rarity: item.rarity });
     this.emitLootState();
-    this.showLoadoutMessage(`已收取 ${item.name} · ${item.width}×${item.height}`);
+    this.showLoadoutMessage(`已将 ${item.name} 拾取到${label} · ${item.width}×${item.height}`);
     this.emitHudState();
   }
 
@@ -1568,7 +1571,7 @@ export class GameScene extends Phaser.Scene {
           ? "该物品不能装备为武器"
           : result.error === "container_missing"
             ? "缺少目标容器"
-            : "目标口袋不兼容或空间不足",
+            : "目标容器没有足够的空格",
       );
       this.game.events.emit("audio:event", "inventory.item.reject");
       return;

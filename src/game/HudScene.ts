@@ -877,11 +877,13 @@ export class HudScene extends Phaser.Scene {
 
     const buttonY = panelY + panelHeight - 50;
     if (selection.source === "chest") {
-      this.createDetailButton(panelX + 14, buttonY, 112, "拾取到背包", "primary", () => {
+      const pickUp = (target: StoredContainerSlot) => {
         this.itemDetailSelection = undefined;
         this.registry.set("itemDetailOpen", false);
-        this.game.events.emit("loot:take", { chestId: selection.chestId, itemId: selection.itemId });
-      });
+        this.game.events.emit("loot:take", { chestId: selection.chestId, itemId: selection.itemId, target });
+      };
+      this.createDetailButton(panelX + 14, buttonY, 112, "拾取到背包", "primary", () => pickUp("backpack"));
+      this.createDetailButton(panelX + 134, buttonY, 112, "拾取到胸挂", "primary", () => pickUp("rig"));
     } else {
       const primaryLabel = selection.source === "weapon" || selection.source === "rangedWeapon" || selection.source === "armor"
         ? "卸下到背包"
