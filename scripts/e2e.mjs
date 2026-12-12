@@ -1343,14 +1343,14 @@ try {
     }
     const boxes = scene.chests.filter((chest) => chest.id === chestId);
     return {
-      supply: boxes.length === 1 && boxes[0].type === "supply",
-      supplyCount: boxes[0]?.loot.length,
+      common: boxes.length === 1 && boxes[0].type === "common",
+      commonCount: boxes[0]?.loot.length,
       reliquary: scene.chests.some((chest) => chest.id === eliteChestId && chest.type === "reliquary"),
       marker: scene.mapState.chests.some((marker) => marker.id === chestId && marker.discovered && !marker.opened),
       blocksPath: scene.chestBlockerGroup.getLength() !== blockers,
     };
   }, patrolSetup);
-  assert(drop.supply && drop.reliquary && drop.marker && !drop.blocksPath,
+  assert(drop.common && drop.reliquary && drop.marker && !drop.blocksPath,
     `Enemy chest failed: ${JSON.stringify(drop)}`);
   await page.keyboard.down("e");
   await page.waitForFunction((chestId) => {
@@ -1365,7 +1365,7 @@ try {
   }, patrolSetup.chestId, { timeout: 5_000 });
   await page.keyboard.press("Digit1");
   await page.waitForFunction((count) =>
-    window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === count - 1, drop.supplyCount);
+    window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === count - 1, drop.commonCount);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
 
@@ -1442,14 +1442,18 @@ try {
       mob.sprite.disableBody(true, true);
     }
     run.player.body.reset(chest.container.x - 75, chest.container.y + 16);
+    run.cameras.main.centerOn(run.player.x, run.player.y);
+    run.updateFog(true);
     return chest.id;
   });
   await setCorruption(100);
-  await page.waitForFunction(() => {
-    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
-    return hud.chestOddsText.visible && hud.chestOddsText.text === "稀有物品掉落概率大幅提升"
+  await page.waitForFunction((id) => {
+    const game = window.__ASHEN_GAME__;
+    const hud = game.scene.getScene("HudScene");
+    return game.scene.getScene("GameScene").nearbyChest?.id === id
+      && hud.chestOddsText.visible && hud.chestOddsText.text.includes("稀有物品掉落概率大幅提升")
       && hud.corruptionBenefitText.text.includes("大幅提升");
-  });
+  }, hiddenChestId);
   await saveArtworkPreview("ashen-corruption-chest-preview.png");
   await page.keyboard.down("e");
   try {
@@ -1469,14 +1473,81 @@ try {
   await page.waitForFunction((count) =>
     window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === count - 1, hiddenRoll.items.length);
   await page.keyboard.press("Escape");
-  await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
+  await page.waitForFunction(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return !run.lootPanelOpen && !run.searchRequiresRelease;
+  });
   await setCorruption(0);
-  await page.keyboard.press("e");
-  await page.waitForFunction((id) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.id === id, hiddenChestId);
+  await page.keyboard.down("e");
+  try {
+    await page.waitForFunction((id) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.id === id, hiddenChestId);
+  } finally {
+    await page.keyboard.up("e");
+  }
   assert(await page.evaluate((items) => {
     const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
     return chest.lootCorruption === 100 && JSON.stringify(chest.loot) === JSON.stringify(items);
   }, hiddenRoll.items.slice(1)), "Reopening a chest rerolled or restored its loot");
+
+  for (const [type, title, hint] of [
+    ["armory", "武器箱", "保底弹药"],
+    ["medical", "医疗箱", "保底治疗物资"],
+  ]) {
+    await page.goto(`${BASE_URL}/?qa=chest`);
+    await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));
+    const placement = await page.evaluate((type) => {
+      const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      const chest = run.chests.find((candidate) => candidate.type === type);
+      const copies = run.chests.filter((candidate) => candidate.type === type).length;
+      for (const mob of run.mobs) {
+        if (mob.dead || mob.isBoss) continue;
+        mob.dead = true;
+        mob.sprite.disableBody(true, true);
+      }
+      run.player.body.reset(chest.container.x - 75, chest.container.y + 16);
+      run.cameras.main.centerOn(run.player.x, run.player.y);
+      run.updateFog(true);
+      return { id: chest.id, copies, unrolled: chest.lootCorruption === undefined,
+        artwork: chest.lid.list[0].texture.key === `vault-chest-${type}-lid` };
+    }, type);
+    assert(placement.copies === 3 && placement.artwork && placement.unrolled, `Missing ${title} or its artwork`);
+    await page.waitForFunction(({ id, title, hint }) => {
+      const game = window.__ASHEN_GAME__;
+      const run = game.scene.getScene("GameScene");
+      const hud = game.scene.getScene("HudScene");
+      return !run.searchRequiresRelease && !run.controls.interact.isDown
+        && run.mapState.chests.some((marker) => marker.id === id && marker.discovered && !marker.opened)
+        && hud.interactionText.visible && hud.interactionText.text.includes(title)
+        && hud.chestOddsText.visible && hud.chestOddsText.text.includes(hint);
+    }, { id: placement.id, title, hint });
+    await saveArtworkPreview(`ashen-chest-${type}.png`);
+    await page.keyboard.down("e");
+    try {
+      await page.waitForFunction((id) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.id === id,
+        placement.id, { timeout: 8_000 });
+    } catch (error) {
+      const state = await page.evaluate((id) => {
+        const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+        return { nearby: run.nearbyChest?.id, searching: run.searchChest?.id, keyDown: run.controls.interact.isDown,
+          requiresRelease: run.searchRequiresRelease, opened: run.chests.find((chest) => chest.id === id)?.opened,
+          diagnostic: window.__ASHEN_LAST_ERROR__ };
+      }, placement.id);
+      throw new Error(`Could not open ${title}: ${JSON.stringify(state)}`, { cause: error });
+    } finally {
+      await page.keyboard.up("e");
+    }
+    assert(await page.evaluate((type) => {
+      const game = window.__ASHEN_GAME__;
+      const { activeLootChest: { loot } } = game.scene.getScene("GameScene");
+      const hud = game.scene.getScene("HudScene");
+      if (loot.length < 1 || loot.length > 2 || !hud.lootObjects.some((object) => object.texture?.key === `vault-chest-${type}`)) return false;
+      if (type === "medical") return loot.every((item) => item.medicalStats?.healAmount > 0);
+      const [ammo, weapon] = loot;
+      return ammo.ammoType && (!weapon || (weapon.weaponStats && (!weapon.weaponStats.ammoType || weapon.weaponStats.ammoType === ammo.ammoType)));
+    }, type), `Wrong starting contents or inventory art for ${title}`);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
+  }
 
   await page.goto(`${BASE_URL}/?qa=chest`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HudScene"));

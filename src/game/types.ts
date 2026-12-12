@@ -57,7 +57,7 @@ export interface RuntimeMapState {
   exitTileY?: number;
 }
 
-export type ChestType = "supply" | "reliquary" | "hidden" | "boss";
+export type ChestType = "common" | "armory" | "medical" | "reliquary" | "hidden" | "boss";
 export type LootRarity = ItemRarity;
 
 export interface LootItem {
@@ -163,7 +163,7 @@ export interface HudState {
   timedAction?: { kind: "reload" | "heal" | "repair"; label: string; progress: number };
   rollReady: boolean;
   interactionPrompt: string;
-  chestPreview?: { type: ChestType; name: string; lockedCorruption?: number };
+  chestPreview?: { type: ChestType; lockedCorruption?: number };
   inventoryUsed: number;
   inventoryCapacity: number;
   state: "playing" | "won" | "lost";

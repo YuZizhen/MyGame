@@ -8,12 +8,19 @@
 - `src/assets/vault-art/gatekeeper-v2.png` — 青黑岩甲、雕花铜边和胸口熔火的遗迹守门人。
 - `src/assets/vault-art/materials-v2.jpg` — 冷青石板、较暗的深熔岩、墙面和暖灰竞技场四种材质。
 - `src/assets/vault-art/scenery-v2.png` — 石柱、灯台、既有阻挡格上的断石和 Boss 房铜纹祭台。
+- `src/assets/vault-art/specialty-chests.webp` — 武器箱和医疗箱，内置 ImageGen 生成的透明图集。提示词要求青黑铁制长箱与带白色交叉绷带的暗红帆布箱并排，保持俯视三分之四机位、旧铜扣件和清晰的箱盖接缝。游戏按接缝裁分箱盖与底座，并在场景和小地图上用蓝色与红色区分。
 
 `VaultArtwork` 将角色的显示纹理做成原显示尺寸两倍的图像，跟随原物理精灵的位置、角度、深度、透明度和受击着色。材质每 8 个逻辑格拼接一次，按相邻区域镜像接边。`VaultScenery` 将柱子和灯台摆在原有墙沿，地图布局、碰撞与路线沿用既有数据。
 
 游戏目前使用 2.5D 精灵与分层场景。角色使用现有的朝向旋转与战斗反馈。
 
 ## 最终生成提示词
+
+### 武器箱与医疗箱
+
+```text
+Use case: stylized-concept. A single production game sprite atlas on true alpha for Ashen Vault, a dark fantasy dungeon. Show EXACTLY TWO closed supply containers front-facing with the same game top-down three-quarter camera, side by side in equally sized cells on a square sheet, substantial padding around each. Left: a low wide iron armory chest, gunmetal blue-black, old brass corner reinforcement, leather carry handle and paired iron latches. Right: boxy medieval field medic chest with a RIGID flat hinged lid, aged dark red canvas and brown leather, white crossed linen strips on the lid clearly visible at 60 pixels, bronze closure. Both closed crates have an easy-to-see straight horizontal seam where lids meet base on the front face. Front side along the bottom, no yaw, no handles protruding from sides, complete forms, distinct silhouettes. The left is longer and lower and right more square. Realistic tactile craftsmanship, damaged metal and red fabric, muted colors and soft warm upper left key against cool ambient suitable for basalt ruins. Isolated on fully transparent alpha, no ground, no shadows outside silhouettes, no connecting elements, no text, no grid or graphics.
+```
 
 ### actors
 

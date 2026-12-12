@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { chestLootOdds, generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
 import { corruptionBoostLabel, corruptionEffects, formatCorruption, itemCorruption } from "./Corruption";
 
-it("drops supply boxes below 1% and elite boxes below 8%", () => {
-  expect(rollEnemyChest(false, 0.0099)).toBe("supply");
+it("drops ordinary treasure boxes below 1% and advanced boxes below 8%", () => {
+  expect(rollEnemyChest(false, 0.0099)).toBe("common");
   expect(rollEnemyChest(false, 0.01)).toBeUndefined();
   expect(rollEnemyChest(true, 0.0799)).toBe("reliquary");
   expect(rollEnemyChest(true, 0.08)).toBeUndefined();
@@ -11,7 +11,9 @@ it("drops supply boxes below 1% and elite boxes below 8%", () => {
 
 describe("generateChestLoot", () => {
   it.each([
-    ["supply", 2, 4],
+    ["common", 2, 4],
+    ["armory", 1, 2],
+    ["medical", 1, 2],
     ["reliquary", 3, 5],
     ["hidden", 3, 6],
     ["boss", 5, 7],
@@ -20,8 +22,8 @@ describe("generateChestLoot", () => {
     expect([...counts].sort((a, b) => a - b)).toEqual(Array.from({ length: max - min + 1 }, (_, i) => min + i));
   });
 
-  it("can roll red cargo in every regular chest and increases the effect with corruption", () => {
-    for (const type of ["supply", "reliquary", "hidden"] as const) {
+  it("can roll red cargo in every treasure chest and increases the effect with corruption", () => {
+    for (const type of ["common", "reliquary", "hidden"] as const) {
       const redsAt = (points: number) => Array.from({ length: 2500 }, (_, seed) => generateChestLoot("chest", type, seed, points))
         .flat().filter((item) => item.rarity === "red");
       const baseRed = redsAt(0);
@@ -32,6 +34,18 @@ describe("generateChestLoot", () => {
       expect(chestLootOdds(type, 100).rare).toBeGreaterThan(chestLootOdds(type, 0).rare);
       expect(chestLootOdds(type, 200)).toEqual(chestLootOdds(type, 100));
     }
+  });
+
+  it("keeps treasure types focused on valuables and gives deeper boxes richer pools", () => {
+    const collect = (type: "common" | "reliquary" | "hidden") => Array.from({ length: 250 }, (_, seed) =>
+      generateChestLoot("treasure", type, seed).filter((item) => item.rarity !== "red")).flat();
+    const common = collect("common");
+    const advanced = collect("reliquary");
+    expect([...common, ...advanced, ...collect("hidden")].every((item) => item.tags.includes("valuable")
+      && !item.weaponStats && !item.medicalStats && !item.armorStats && !item.ammoType)).toBe(true);
+    expect(common.every((item) => item.width * item.height <= 2)).toBe(true);
+    expect(advanced.some((item) => item.templateId === "bronze_censer")).toBe(true);
+    expect(advanced.some((item) => item.templateId === "corrupt_tablet")).toBe(true);
   });
 
   it("guarantees one 2x3 red idol as the first boss reward", () => {
@@ -47,11 +61,16 @@ describe("generateChestLoot", () => {
     expect(loot.filter((item) => item.rarity === "red")).toHaveLength(1);
   });
 
-  it("guarantees a rig-compatible combat item in the first supply slot", () => {
-    for (let seed = 1; seed <= 50; seed += 1) {
-      const [first] = generateChestLoot(`supply_${seed}`, "supply", seed, 100);
-      expect(first.tags.some((tag) => tag === "medicine" || tag === "ammo" || tag === "tactical")).toBe(true);
-    }
+  it("always supplies timed healing in medical chests at any corruption", () => {
+    const seeds = Array.from({ length: 220 }, (_, seed) => seed);
+    const medicine = seeds.flatMap((seed) => {
+      const loot = generateChestLoot("medical", "medical", seed);
+      expect(generateChestLoot("medical", "medical", seed, 100)).toEqual(loot);
+      return loot;
+    });
+    expect(new Set(medicine.map((item) => item.templateId))).toEqual(new Set(["field_bandage", "field_medkit"]));
+    expect(medicine.every((item) => item.tags.includes("medicine") && item.medicalStats!.healAmount > 0
+      && item.medicalStats!.useTimeMs > 0 && item.rarity === "common")).toBe(true);
   });
 
   it("takes progressively longer to identify rarer loot", () => {
@@ -61,7 +80,7 @@ describe("generateChestLoot", () => {
   });
 
   it("adds bounded combat stats only to weapon loot", () => {
-    const items = Array.from({ length: 80 }, (_, seed) => generateChestLoot(`loot_${seed}`, "hidden", seed)).flat();
+    const items = Array.from({ length: 180 }, (_, seed) => generateChestLoot(`loot_${seed}`, "armory", seed)).flat();
     const weapons = items.filter((item) => item.tags.includes("weapon"));
     expect(weapons.length).toBeGreaterThan(0);
     expect(weapons.every((item) => item.weaponStats !== undefined)).toBe(true);
@@ -72,34 +91,38 @@ describe("generateChestLoot", () => {
     expect(items.filter((item) => !item.tags.includes("weapon")).every((item) => item.weaponStats === undefined)).toBe(true);
   });
 
-  it("generates one-to-sixty round ammo stacks and timed medical supplies", () => {
-    const items = Array.from({ length: 120 }, (_, seed) => generateChestLoot(`supplies_${seed}`, "supply", seed)).flat();
-    const ammo = items.filter((item) => item.tags.includes("ammo"));
-    const medicine = items.filter((item) => item.tags.includes("medicine"));
-
-    expect(ammo.length).toBeGreaterThan(0);
-    expect(ammo.every((item) => item.quantity! >= 1 && item.quantity! <= 60 && item.maxQuantity === 60)).toBe(true);
-    expect(medicine.length).toBeGreaterThan(0);
-    expect(medicine.every((item) => item.medicalStats && item.medicalStats.useTimeMs > 0)).toBe(true);
-  });
-
-  it("includes dedicated relic weapons and their ammo without putting weapons in the guaranteed supply slot", () => {
-    const supply = Array.from({ length: 200 }, (_, seed) => generateChestLoot("supply", "supply", seed));
-    expect(supply.every(([first]) => !first.tags.includes("weapon"))).toBe(true);
-    const hidden = Array.from({ length: 200 }, (_, seed) => generateChestLoot("hidden", "hidden", seed)).flat();
-    expect(hidden.some((item) => item.templateId === "ember_projector" && item.weaponStats?.ammoType === "fuel")).toBe(true);
-    expect(hidden.some((item) => item.templateId === "arc_projector" && item.weaponStats?.ammoType === "arc")).toBe(true);
-    const saw = hidden.find((item) => item.templateId === "crystal_saw")?.weaponStats;
+  it("pairs any ranged weapon with its ammo and uses corruption to upgrade quality only", () => {
+    const pairs = Array.from({ length: 400 }, (_, seed) => {
+      const base = generateChestLoot("armory", "armory", seed);
+      const boosted = generateChestLoot("armory", "armory", seed, 100);
+      expect(base.map((item) => item.templateId)).toEqual(boosted.map((item) => item.templateId));
+      return { base, boosted };
+    });
+    const coveredAmmo = new Set<string>();
+    for (const { base: [ammo, weapon] } of pairs) {
+      expect(ammo.tags).toContain("ammo");
+      expect(ammo.maxQuantity).toBe(60);
+      expect(ammo.quantity).toBeGreaterThan(0);
+      expect(ammo.quantity).toBeLessThanOrEqual(24);
+      if (!weapon) continue;
+      expect(weapon.tags).toContain("weapon");
+      if (weapon.weaponStats?.kind !== "ranged") continue;
+      expect(ammo.ammoType).toBe(weapon.weaponStats.ammoType);
+      coveredAmmo.add(ammo.ammoType!);
+    }
+    expect(coveredAmmo).toEqual(new Set(["light", "rifle", "fuel", "arc", "frost"]));
+    const rareWeapons = (key: "base" | "boosted") => pairs.filter((pair) => pair[key][1]?.rarity === "rare").length;
+    expect(rareWeapons("boosted")).toBeGreaterThan(rareWeapons("base"));
+    expect(pairs.every(({ boosted }) => boosted.every((item) => item.rarity !== "red"))).toBe(true);
+    const armory = pairs.flatMap(({ boosted }) => boosted);
+    const saw = armory.find((item) => item.templateId === "crystal_saw")?.weaponStats;
     expect(saw).toMatchObject({ kind: "melee", range: 72 });
     expect(saw!.damage).toBeGreaterThanOrEqual(9);
     expect(saw!.damage).toBeLessThanOrEqual(13);
-    const staff = hidden.find((item) => item.templateId === "crystal_staff")?.weaponStats;
+    const staff = armory.find((item) => item.templateId === "crystal_staff")?.weaponStats;
     expect(staff).toMatchObject({ kind: "ranged", ammoType: "frost" });
     expect(staff!.damage).toBeGreaterThanOrEqual(18);
     expect(staff!.damage).toBeLessThanOrEqual(22);
-    expect(supply.flat().some((item) => item.ammoType === "fuel")).toBe(true);
-    expect(supply.flat().some((item) => item.ammoType === "arc" && item.quantity! <= 12)).toBe(true);
-    expect(supply.flat().some((item) => item.ammoType === "frost" && item.quantity! <= 15)).toBe(true);
   });
 });
 
@@ -135,7 +158,7 @@ describe("corruption risk and chest rewards", () => {
 
   it("increases the chance for each enemy's existing chest type", () => {
     expect(rollEnemyChest(false, 0.02, 0)).toBeUndefined();
-    expect(rollEnemyChest(false, 0.02, 100)).toBe("supply");
+    expect(rollEnemyChest(false, 0.02, 100)).toBe("common");
     expect(rollEnemyChest(true, 0.2, 0)).toBeUndefined();
     expect(rollEnemyChest(true, 0.2, 100)).toBe("reliquary");
   });

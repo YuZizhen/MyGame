@@ -3,10 +3,10 @@ import type { AmmoType, MedicalStats, WeaponStats } from "../domain/loadout";
 import { corruptionEffects } from "./Corruption";
 import { RELIC_STOCK } from "../domain/relicWeapons";
 
-export function rollEnemyChest(isElite: boolean, roll: number, corruption = 0): "supply" | "reliquary" | undefined {
+export function rollEnemyChest(isElite: boolean, roll: number, corruption = 0): "common" | "reliquary" | undefined {
   const effect = corruptionEffects(corruption);
   if (isElite) return roll < effect.eliteChestChance ? "reliquary" : undefined;
-  return roll < effect.normalChestChance ? "supply" : undefined;
+  return roll < effect.normalChestChance ? "common" : undefined;
 }
 
 interface LootTemplate {
@@ -24,9 +24,13 @@ interface LootTemplate {
   armorStats?: LootItem["armorStats"];
 }
 
-const TEMPLATES: LootTemplate[] = [
+const MEDICAL_TEMPLATES = [
   { id: "field_bandage", name: "战地绷带", width: 1, height: 1, baseValue: 16, icon: "pouch", tags: ["medicine"], medicalStats: { healAmount: 25, useTimeMs: 900 } },
   { id: "field_medkit", name: "野战医疗包", width: 1, height: 2, baseValue: 38, icon: "medkit", tags: ["medicine"], medicalStats: { healAmount: 50, useTimeMs: 1800 } },
+] as const satisfies readonly LootTemplate[];
+
+const TEMPLATES: LootTemplate[] = [
+  ...MEDICAL_TEMPLATES,
   { id: "light_ammo", name: "轻型弹药", width: 1, height: 1, baseValue: 36, icon: "ammo", tags: ["ammo"], ammoType: "light" },
   { id: "rifle_ammo", name: "步枪弹药", width: 1, height: 2, baseValue: 54, icon: "ammo", tags: ["ammo"], ammoType: "rifle" },
   { id: "flash_charge", name: "闪光药剂", width: 1, height: 1, baseValue: 24, icon: "gem", tags: ["tactical"] },
@@ -50,7 +54,16 @@ const RELIC_TEMPLATES: LootTemplate[] = RELIC_STOCK.map(({ item }) => ({
   rangedBase: "weaponStats" in item && item.weaponStats.kind === "ranged" ? item.weaponStats : undefined,
   ammoType: "ammoType" in item ? item.ammoType : undefined,
 }));
-const RELIC_SUPPLIES = RELIC_TEMPLATES.filter((item) => item.ammoType);
+const AMMO_POOL = [...TEMPLATES, ...RELIC_TEMPLATES].filter((item) => item.ammoType);
+const WEAPON_POOL = [...TEMPLATES, ...RELIC_TEMPLATES].filter((item) => item.weaponBase || item.rangedBase);
+const COMMON_CARGO = TEMPLATES.filter((item) => item.tags.includes("valuable") && !item.tags.includes("weapon")
+  && !item.tags.includes("armor") && item.width * item.height <= 2);
+const ADVANCED_CARGO: readonly LootTemplate[] = [
+  { id: "bronze_censer", name: "铸纹铜香炉", width: 2, height: 1, baseValue: 48, icon: "relic", tags: ["valuable"] },
+  { id: "ashglass_talisman", name: "灰晶护符", width: 1, height: 2, baseValue: 52, icon: "gem", tags: ["valuable"] },
+  ...TEMPLATES.filter((item) => item.id === "corrupt_tablet"),
+  ...COMMON_CARGO.filter((item) => item.baseValue >= 28),
+];
 
 const BOSS_RED_TEMPLATE: LootTemplate = {
   id: "warden_idol",
@@ -68,7 +81,9 @@ const RED_CARGO: LootTemplate[] = [
 ];
 
 const CHEST_TABLES = {
-  supply: { min: 2, max: 4, red: [0.002, 0.01], rare: [0.02, 0.06], magic: [0.18, 0.25] },
+  common: { min: 2, max: 4, red: [0.002, 0.01], rare: [0.02, 0.06], magic: [0.18, 0.25] },
+  armory: { min: 1, max: 2, red: [0, 0], rare: [0.08, 0.28], magic: [0.28, 0.48] },
+  medical: { min: 1, max: 2, red: [0, 0], rare: [0, 0], magic: [0, 0] },
   reliquary: { min: 3, max: 5, red: [0.008, 0.04], rare: [0.10, 0.19], magic: [0.46, 0.52] },
   hidden: { min: 3, max: 6, red: [0.015, 0.075], rare: [0.17, 0.30], magic: [0.50, 0.55] },
   boss: { min: 5, max: 7, red: [0, 0], rare: [0.28, 0.40], magic: [0.62, 0.56] },
@@ -109,36 +124,29 @@ function weaponStatsFor(template: LootTemplate, rarity: LootRarity): WeaponStats
   return { ...base, damage: base.damage + bonuses.damage, attackIntervalMs: Math.round(base.attackIntervalMs / (1 + bonuses.speed)), critChance: bonuses.critChance };
 }
 
+function rollRarity(roll: number, { red, rare, magic }: ReturnType<typeof chestLootOdds>): LootRarity {
+  if (roll < red) return "red";
+  if (roll < red + rare) return "rare";
+  return roll < red + rare + magic ? "magic" : "common";
+}
+
+function pickTemplate(pool: readonly LootTemplate[], roll: number): LootTemplate {
+  return pool[Math.floor(roll * pool.length)];
+}
+
+function rollAmmoQuantity(type: AmmoType, roll: number, armory: boolean): number {
+  const crystal = type === "arc" || type === "frost";
+  const [min, max] = crystal ? [4, armory ? 10 : 12] : armory ? [10, 24] : [20, 60];
+  return min + Math.floor(roll * (max - min + 1));
+}
+
 export function generateChestLoot(chestId: string, type: ChestType, seed: number, corruption = 0): LootItem[] {
   const { min, max } = CHEST_TABLES[type];
-  const itemCount = min + Math.floor(seededValue(seed * 23 + 911) * (max - min + 1));
   const odds = chestLootOdds(type, corruption);
-  const items: LootItem[] = [];
-
-  for (let index = 0; index < itemCount; index += 1) {
-    const templateRoll = seededValue(seed * 41 + index * 97 + 13);
-    const rarityRoll = seededValue(seed * 67 + index * 131);
-    const supplySlot = type === "supply" && index === 0;
-    const bossSlot = type === "boss" && index === 0;
-    const redChance = supplySlot ? 0 : odds.red;
-    const rarity = bossSlot || rarityRoll < redChance ? "red"
-      : rarityRoll < redChance + odds.rare ? "rare"
-      : rarityRoll < redChance + odds.rare + odds.magic ? "magic" : "common";
-    let template: LootTemplate;
-    if (bossSlot) {
-      template = BOSS_RED_TEMPLATE;
-    } else if (rarity === "red") {
-      template = RED_CARGO[Math.floor(templateRoll * RED_CARGO.length)];
-    } else {
-      const relicRoll = seededValue(seed * 283 + index * 239 + 151);
-      const pool = supplySlot ? TEMPLATES.slice(0, 3)
-        : relicRoll < (type === "supply" ? 0.10 : 0.16) ? (type === "supply" ? RELIC_SUPPLIES : RELIC_TEMPLATES)
-          : TEMPLATES;
-      template = pool[Math.floor(templateRoll * pool.length)];
-    }
-    const multiplier = rarity === "red" ? 8.5 : rarity === "rare" ? 5.5 : rarity === "magic" ? 2.4 : 1;
+  const makeItem = (template: LootTemplate, index: number, rarity: LootRarity): LootItem => {
+    const multiplier = { red: 8.5, rare: 5.5, magic: 2.4, common: 1 }[rarity];
     const variation = 0.9 + seededValue(seed * 101 + index * 53) * 0.2;
-    items.push({
+    return {
       id: `${chestId}_${index}`,
       templateId: template.id,
       name: template.name,
@@ -149,17 +157,35 @@ export function generateChestLoot(chestId: string, type: ChestType, seed: number
       icon: template.icon,
       tags: template.tags,
       weaponStats: weaponStatsFor(template, rarity),
-      quantity: template.ammoType
-        ? (template.ammoType === "arc" || template.ammoType === "frost" ? 4 + Math.floor(seededValue(seed * 149 + index * 71) * 9)
-          : 20 + Math.floor(seededValue(seed * 149 + index * 71) * 41))
-        : undefined,
+      quantity: template.ammoType ? rollAmmoQuantity(template.ammoType, seededValue(seed * 149 + index * 71), type === "armory") : undefined,
       maxQuantity: template.ammoType ? 60 : undefined,
       ammoType: template.ammoType,
       medicalStats: template.medicalStats ? { ...template.medicalStats } : undefined,
       armorStats: template.armorStats ? { ...template.armorStats } : undefined,
-    });
+    };
+  };
+
+  if (type === "armory") {
+    const weapon = seededValue(seed * 23 + 911) < 0.42 ? pickTemplate(WEAPON_POOL, seededValue(seed * 41 + 13)) : undefined;
+    const requiredAmmo = weapon?.rangedBase?.ammoType;
+    const matchingAmmo = requiredAmmo && AMMO_POOL.find((item) => item.ammoType === requiredAmmo);
+    const ammo = matchingAmmo || pickTemplate(AMMO_POOL, seededValue(seed * 59 + 89));
+    const items = [makeItem(ammo, 0, "common")];
+    if (weapon) items.push(makeItem(weapon, 1, rollRarity(seededValue(seed * 67 + 131), odds)));
+    return items;
   }
 
-  return items;
+  const count = min + Math.floor(seededValue(seed * 23 + 911) * (max - min + 1));
+  return Array.from({ length: count }, (_, index) => {
+    const templateRoll = seededValue(seed * 41 + index * 97 + 13);
+    if (type === "medical") return makeItem(MEDICAL_TEMPLATES[templateRoll < 0.78 ? 0 : 1], index, "common");
+    if (type === "boss" && index === 0) return makeItem(BOSS_RED_TEMPLATE, index, "red");
+    const rarity = rollRarity(seededValue(seed * 67 + index * 131), odds);
+    if (rarity === "red") return makeItem(pickTemplate(RED_CARGO, templateRoll), index, rarity);
+    const pool = type === "common" ? COMMON_CARGO : type === "boss"
+      ? (seededValue(seed * 283 + index * 239 + 151) < 0.16 ? RELIC_TEMPLATES : TEMPLATES)
+      : ADVANCED_CARGO;
+    return makeItem(pickTemplate(pool, templateRoll), index, rarity);
+  });
 }
 

@@ -4,6 +4,7 @@ import { corruptionBoostLabel, corruptionEffects, formatCorruption, itemCorrupti
 import { createCorruptionVignette } from "./CorruptionArtwork";
 import { CHEST_GRID_SIZE } from "./ChestGrid";
 import { chestArtworkKey } from "./ChestArtwork";
+import { CHEST_DETAILS } from "./ChestCatalog";
 import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { repairArmor } from "../domain/armor";
 import {
@@ -1686,13 +1687,15 @@ export class HudScene extends Phaser.Scene {
         .setColor(slot.selected ? "#fff0d2" : "#b7c0c2");
     });
     const preview = state.chestPreview;
-    this.interactionText.setText(preview ? `${state.interactionPrompt} · ${preview.name}` : state.interactionPrompt)
+    this.interactionText.setText(preview ? `${state.interactionPrompt} · ${CHEST_DETAILS[preview.type].name}` : state.interactionPrompt)
       .setVisible(state.interactionPrompt.length > 0);
     if (preview) {
       const points = preview.lockedCorruption ?? state.corruption;
-      const subject = preview.type === "boss" ? "保底红货 · 其余稀有物掉落概率" : "稀有物品掉落概率";
+      const hint = CHEST_DETAILS[preview.type].hint;
+      const subject = preview.type === "armory" ? "高品质武器概率" : "稀有物品掉落概率";
       const lock = preview.lockedCorruption !== undefined ? "已锁定 · " : "";
-      this.chestOddsText.setText(`${lock}${subject}${corruptionBoostLabel(points)}`).setVisible(true);
+      const bonus = points > 0 && preview.type !== "medical" ? ` · ${lock}${subject}${corruptionBoostLabel(points)}` : "";
+      this.chestOddsText.setText(`${hint}${bonus}`).setVisible(true);
     } else this.chestOddsText.setVisible(false);
 
     if (state.bossActive) {
@@ -1779,8 +1782,12 @@ export class HudScene extends Phaser.Scene {
       const chestY = mapY + (chest.tileY + 0.5) * scale;
       if (chest.opened) {
         this.minimapGraphics.lineStyle(1, 0x7c8587, 0.75).strokeRect(chestX - 2, chestY - 2, 4, 4);
+      } else if (chest.type === "medical") {
+        this.minimapGraphics.lineStyle(2, CHEST_DETAILS.medical.accent, 1)
+          .lineBetween(chestX - 3, chestY, chestX + 3, chestY).lineBetween(chestX, chestY - 3, chestX, chestY + 3);
       } else {
-        this.minimapGraphics.fillStyle(chest.type === "hidden" ? 0xa56de2 : 0xe6c35a, 0.95).fillRect(chestX - 2.5, chestY - 2.5, 5, 5);
+        const width = chest.type === "armory" ? 8 : 5;
+        this.minimapGraphics.fillStyle(CHEST_DETAILS[chest.type].accent, 0.95).fillRect(chestX - width / 2, chestY - 2.5, width, 5);
       }
     }
 

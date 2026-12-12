@@ -53,6 +53,7 @@ import { generateDungeon } from "./DungeonGenerator";
 import { generateChestLoot, lootRevealDuration, rollEnemyChest } from "./LootSystem";
 import { layoutChestItems, type ChestGridCell } from "./ChestGrid";
 import { createChestArtwork } from "./ChestArtwork";
+import { CHEST_DETAILS, DUNGEON_CHESTS } from "./ChestCatalog";
 import { traceTerrain } from "./TerrainTrace";
 import type {
   ChestType,
@@ -365,6 +366,8 @@ export class GameScene extends Phaser.Scene {
     ) {
       const qaChest = this.chests[0];
       this.rollChestContents(qaChest, 0, 9);
+      // Keep the inventory regression fixture eligible for both the pack and the chest rig.
+      qaChest.loot[0] = generateChestLoot(qaChest.id, "medical", 0)[0];
       for (const mob of this.mobs) {
         if (!mob.isBoss && Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, qaChest.container.x, qaChest.container.y) < 360) {
           mob.dead = true;
@@ -1046,14 +1049,8 @@ export class GameScene extends Phaser.Scene {
 
   private createChests(): void {
     this.chestBlockerGroup = this.physics.add.staticGroup();
-    const candidateRooms = this.dungeon.rooms.filter((room) => !room.isStart && !room.isBoss);
-    const selected = candidateRooms
-      .map((room) => ({ room, score: (room.id * 47 + room.gridX * 19 + room.gridY * 31) % 101 }))
-      .sort((first, second) => first.score - second.score)
-      .slice(0, 15);
-
-    selected.forEach(({ room }, index) => {
-      const type: ChestType = index < 8 ? "supply" : index < 11 ? "reliquary" : "hidden";
+    DUNGEON_CHESTS.forEach(([roomId, type], index) => {
+      const room = this.dungeon.rooms[roomId];
       const offsetX = index % 2 === 0 ? -room.width * TILE_SIZE * 0.23 : room.width * TILE_SIZE * 0.23;
       const offsetY = ((index % 3) - 1) * TILE_SIZE * 1.2;
       const preferredX = room.centerX + offsetX / TILE_SIZE;
@@ -1129,7 +1126,6 @@ export class GameScene extends Phaser.Scene {
         .setAlpha(0)
         .refreshBody();
     }
-    const searchDuration = type === "hidden" ? 2800 : type === "reliquary" ? 2000 : type === "boss" ? 1800 : 1200;
     return {
       id,
       type,
@@ -1139,14 +1135,15 @@ export class GameScene extends Phaser.Scene {
       cells: new Map(),
       revealedItemIds: new Set<string>(),
       opened: false,
-      searchDuration,
+      searchDuration: CHEST_DETAILS[type].searchMs,
     };
   }
 
   private rollChestContents(chest: ChestState, corruption = loadoutCorruption(this.loadout), seed?: number): void {
     if (chest.lootCorruption !== undefined) return;
-    chest.loot = generateChestLoot(chest.id, chest.type, seed ?? Phaser.Math.RND.integer(), corruption);
-    chest.lootCorruption = corruption;
+    const lootCorruption = chest.type === "medical" ? 0 : corruption;
+    chest.loot = generateChestLoot(chest.id, chest.type, seed ?? Phaser.Math.RND.integer(), lootCorruption);
+    chest.lootCorruption = lootCorruption;
   }
 
   private registerNewChest(chest: ChestState, discovered: boolean): void {
@@ -1280,7 +1277,7 @@ export class GameScene extends Phaser.Scene {
       this.markMapDirty();
     }
     this.game.events.emit("audio:event", "container.open", audioPayload);
-    this.game.events.emit("hud:banner", `${this.chestName(chest.type)}已开启`);
+    this.game.events.emit("hud:banner", `${CHEST_DETAILS[chest.type].name}已开启`);
     this.searchChest = undefined;
     this.searchStartedAt = 0;
     this.searchGraphics.clear();
@@ -1291,7 +1288,7 @@ export class GameScene extends Phaser.Scene {
     for (let index = 0; index < 6; index += 1) {
       const angle = -Math.PI + (index / 5) * Math.PI;
       const sparkle = this.add
-        .rectangle(chest.container.x, chest.container.y - 18, 7, 7, chest.type === "hidden" ? 0xa56de2 : 0xffd071, 0.95)
+        .rectangle(chest.container.x, chest.container.y - 18, 7, 7, CHEST_DETAILS[chest.type].accent, 0.95)
         .setRotation(angle)
         .setDepth(chest.container.y + 2);
       this.tweens.add({
@@ -1304,15 +1301,6 @@ export class GameScene extends Phaser.Scene {
         onComplete: () => sparkle.destroy(),
       });
     }
-  }
-
-  private chestName(type: ChestType): string {
-    return {
-      supply: "破旧补给箱",
-      reliquary: "封印战利箱",
-      hidden: "隐藏宝藏箱",
-      boss: "守门人宝库",
-    }[type];
   }
 
   private canOpenLoadout(): boolean {
@@ -1372,7 +1360,7 @@ export class GameScene extends Phaser.Scene {
     const state: LootUiState = {
       open: this.lootPanelOpen,
       chestId: chest?.id,
-      chestName: chest ? this.chestName(chest.type) : "行囊",
+      chestName: chest ? CHEST_DETAILS[chest.type].name : "行囊",
       chestType: chest?.type,
       chestCorruption: chest?.lootCorruption,
       chestItems: chest?.loot ?? [],
@@ -3224,7 +3212,6 @@ export class GameScene extends Phaser.Scene {
         && !timedAction && this.nearbyChest && !this.nearbyChest.opened
         ? {
             type: this.nearbyChest.type,
-            name: this.chestName(this.nearbyChest.type),
             lockedCorruption: this.nearbyChest.lootCorruption,
           }
         : undefined,

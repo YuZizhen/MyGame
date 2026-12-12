@@ -1,16 +1,20 @@
 import type Phaser from "phaser";
+import { CHEST_DETAILS } from "./ChestCatalog";
 import type { ChestType } from "./types";
 
 export const CHEST_ATLAS = "vault-chest-atlas";
+export const SPECIALTY_CHEST_ATLAS = "vault-specialty-chests";
 const CHEST_LIGHT = "vault-chest-light";
 
 // Source rectangles and the lid seam in the 1254 × 1254 alpha atlas.
 const FRAMES = {
-  supply: { x: 51, y: 171, width: 524, height: 350, lid: 238, size: 86, accent: 0xf4bc6d },
-  reliquary: { x: 677, y: 133, width: 527, height: 404, lid: 282, size: 94, accent: 0xe3ae5d },
-  hidden: { x: 86, y: 787, width: 449, height: 382, lid: 268, size: 81, accent: 0xbc7cf1 },
-  boss: { x: 643, y: 751, width: 595, height: 421, lid: 257, size: 112, accent: 0xffca81 },
-} as const;
+  common: { x: 51, y: 171, width: 524, height: 350, lid: 238, size: 86, atlas: CHEST_ATLAS },
+  reliquary: { x: 677, y: 133, width: 527, height: 404, lid: 282, size: 94, atlas: CHEST_ATLAS },
+  hidden: { x: 86, y: 787, width: 449, height: 382, lid: 268, size: 81, atlas: CHEST_ATLAS },
+  boss: { x: 643, y: 751, width: 595, height: 421, lid: 257, size: 112, atlas: CHEST_ATLAS },
+  armory: { x: 44, y: 144, width: 419, height: 222, lid: 131, size: 102, atlas: SPECIALTY_CHEST_ATLAS },
+  medical: { x: 516, y: 79, width: 318, height: 293, lid: 161, size: 74, atlas: SPECIALTY_CHEST_ATLAS },
+} as const satisfies Record<ChestType, { x: number; y: number; width: number; height: number; lid: number; size: number; atlas: string }>;
 
 export function chestArtworkKey(type: ChestType): string {
   return `vault-chest-${type}`;
@@ -28,10 +32,10 @@ export function prepareChestArtwork(scene: Phaser.Scene): void {
   light.context.fillRect(0, 0, 128, 128);
   light.refresh();
 
-  const source = scene.textures.get(CHEST_ATLAS).getSourceImage();
-  if (!(source instanceof HTMLImageElement)) return;
-  const resolution = source.width / 1254;
   for (const [type, frame] of Object.entries(FRAMES)) {
+    const source = scene.textures.get(frame.atlas).getSourceImage();
+    if (!(source instanceof HTMLImageElement)) continue;
+    const resolution = frame.atlas === CHEST_ATLAS ? source.width / 1254 : 1;
     const key = chestArtworkKey(type as ChestType);
     const { x, y, width, height, lid, size } = frame;
     const scale = 2 * size / width;
@@ -49,10 +53,12 @@ export function prepareChestArtwork(scene: Phaser.Scene): void {
     }
   }
   scene.textures.remove(CHEST_ATLAS);
+  scene.textures.remove(SPECIALTY_CHEST_ATLAS);
 }
 
 export function createChestArtwork(scene: Phaser.Scene, type: ChestType, x: number, y: number) {
-  const { size, accent, lid: lidHeight, width } = FRAMES[type];
+  const { size, lid: lidHeight, width } = FRAMES[type];
+  const { accent } = CHEST_DETAILS[type];
   const key = chestArtworkKey(type);
   const shadow = scene.add.ellipse(0, 19, size + 8, 33, 0x030506, 0.62);
   const glow = scene.add.image(0, 18, CHEST_LIGHT).setTint(accent).setAlpha(0.64)
@@ -65,10 +71,17 @@ export function createChestArtwork(scene: Phaser.Scene, type: ChestType, x: numb
   const seamGlow = scene.add.image(0, 4, CHEST_LIGHT).setTint(accent).setAlpha(0.42)
     .setDisplaySize(size * 0.58, size * 0.24);
   const marker = scene.add.graphics({ y: -(lidHeight * size / width) - 15 });
-  const diamond = [{ x: 0, y: -8 }, { x: 8, y: 0 }, { x: 0, y: 8 }, { x: -8, y: 0 }];
-  marker.fillStyle(0x161116, 0.95).fillPoints(diamond, true);
-  marker.lineStyle(2, accent, 1).strokePoints(diamond, true);
-  marker.fillStyle(0xffe8bb, 0.94).fillCircle(0, 0, 2);
+  if (type === "medical" || type === "armory") {
+    marker.fillStyle(0x161116, 0.95).fillRoundedRect(-9, -8, 18, 16, 3);
+    marker.lineStyle(2, accent, 1).strokeRoundedRect(-9, -8, 18, 16, 3);
+    if (type === "medical") marker.lineBetween(-4, 0, 4, 0).lineBetween(0, -4, 0, 4);
+    else marker.strokeRect(-5, -1, 10, 5).lineBetween(-2, -3, 2, -3);
+  } else {
+    const diamond = [{ x: 0, y: -8 }, { x: 8, y: 0 }, { x: 0, y: 8 }, { x: -8, y: 0 }];
+    marker.fillStyle(0x161116, 0.95).fillPoints(diamond, true);
+    marker.lineStyle(2, accent, 1).strokePoints(diamond, true);
+    marker.fillStyle(accent, 0.94).fillCircle(0, 0, type === "common" ? 2 : 3);
+  }
   const container = scene.add.container(x, y, [shadow, glow, cavity, base, lid, seamGlow, marker]).setDepth(y);
   return { container, lid, glow, seamGlow, marker };
 }
