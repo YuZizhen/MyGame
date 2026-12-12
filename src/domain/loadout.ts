@@ -211,7 +211,7 @@ const EXPANDED_BACKPACK: ContainerDefinition = {
   id: "backpack_expanded",
   name: "拓仓背包",
   kind: "backpack",
-  purchasePrice: 120,
+  purchasePrice: 240,
   pockets: [
     { id: "main", offsetX: 0, offsetY: 0, width: 7, height: 5 },
     { id: "front", offsetX: 0, offsetY: 6, width: 3, height: 2 },
@@ -223,7 +223,7 @@ const CARGO_BACKPACK: ContainerDefinition = {
   id: "backpack_cargo",
   name: "整仓背包",
   kind: "backpack",
-  purchasePrice: 280,
+  purchasePrice: 650,
   pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 7, height: 6 }],
 };
 
@@ -263,7 +263,7 @@ export const CONTAINER_OPTIONS: Record<StoredContainerSlot, readonly ContainerDe
       { id: "side", offsetX: 7, offsetY: 0, width: 3, height: 4 },
       { id: "strip", offsetX: 0, offsetY: 4, width: 2, height: 1 },
     ] },
-    { id: "backpack_mountain", name: "山地背包", kind: "backpack", pockets: [
+    { id: "backpack_mountain", name: "山地背包", kind: "backpack", purchasePrice: 450, pockets: [
       { id: "main", offsetX: 0, offsetY: 0, width: 6, height: 6, mask: [
         [true, true, true, true, true, true],
         [true, true, true, true, true, true],

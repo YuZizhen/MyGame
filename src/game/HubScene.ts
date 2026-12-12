@@ -136,6 +136,8 @@ export class HubScene extends Phaser.Scene {
     if (!result.ok) {
       this.notice = result.error === "invalid_selection"
         ? "整备物资无法全部放入胸挂和背包，请减少携带物品。"
+        : result.error === "container_locked"
+          ? "当前背包已用完，请购买一件或换上免费背包。"
         : result.error === "active_run_exists"
           ? "已有一场未结算的行动，请重新进入前厅。"
           : "存档不可用，无法安全开始行动。";
@@ -399,7 +401,7 @@ export class HubScene extends Phaser.Scene {
       const x = 684 + index % columns * (cardWidth + 7);
       const y = 106 + Math.floor(index / columns) * 212;
       const active = definition.id === equipped.id;
-      const price = this.profile.unlockedContainerIds?.includes(definition.id) ? 0 : definition.purchasePrice ?? 0;
+      const price = this.profile.ownedBackpackIds.includes(definition.id) ? 0 : definition.purchasePrice ?? 0;
       const card = this.add.rectangle(x, y, cardWidth, 198, active ? 0x202624 : 0x121c21)
         .setName(`container-option:${definition.id}`).setOrigin(0).setDepth(4)
         .setStrokeStyle(active ? 2 : 1, active ? 0xd4a067 : 0x38464c);
@@ -421,9 +423,10 @@ export class HubScene extends Phaser.Scene {
       const layout = [...sizes].map(([size, count]) => count > 1 ? `${count}个${size}` : size).join(" / ");
       this.addText(x + 11, y + 57, layout, { fontSize: "11px", color: "#7d9098", wordWrap: { width: cardWidth - 22 } });
       const bounds = pocketLayoutBounds(definition.pockets);
-      const cell = kind === "rig" ? 17 : 9.5;
+      const previewHeight = 78;
+      const cell = Math.min(kind === "rig" ? 17 : 9.5, previewHeight / bounds.height);
       const left = x + (cardWidth - bounds.width * cell) / 2;
-      const top = y + 82 + (84 - bounds.height * cell) / 2;
+      const top = y + 82 + (previewHeight - bounds.height * cell) / 2;
       const artwork = this.add.graphics().setDepth(5);
       artwork.fillStyle(kind === "rig" ? 0x685039 : 0x284751, 0.88);
       artwork.lineStyle(1, kind === "rig" ? 0xc59b65 : 0x6da8b4, 0.8);
@@ -441,10 +444,10 @@ export class HubScene extends Phaser.Scene {
       this.objects.push(artwork);
       if (price) {
         const canBuy = this.profile.credits >= price && this.profileStatus !== "unavailable" && this.profileStatus !== "unsupported";
-        this.createButton(x + 10, y + 165, cardWidth - 20, 26, `${canBuy ? "解锁" : "需"} ${price} 币`, "secondary",
-          () => this.equipContainer(kind, definition.id, true), canBuy).setName(`container-unlock:${definition.id}`);
+        this.createButton(x + 10, y + 165, cardWidth - 20, 26, `${canBuy ? "购买" : "需"} ${price} 币`, "secondary",
+          () => this.equipContainer(kind, definition.id, true), canBuy).setName(`container-buy:${definition.id}`);
       } else {
-        const status = definition.purchasePrice ? "已解锁 · 装备" : "免费装备";
+        const status = definition.purchasePrice ? "已持有 · 装备" : "免费装备";
         this.addText(x + cardWidth / 2, y + 177, active ? "当前装备" : status, {
           fontSize: "12px", color: active ? "#edc591" : "#b5c4c7",
         }).setOrigin(0.5);
@@ -452,7 +455,8 @@ export class HubScene extends Phaser.Scene {
     });
     const rule = kind === "rig" ? "丢包撤离可带走胸挂和其中的物资。" : "丢包撤离会放弃背包和其中的物资。";
     this.addText(684, 554, `物品须完整放入同一隔舱，可旋转摆放。\n${rule}`, { fontSize: "13px", color: "#aeb8bb", lineSpacing: 5 });
-    if (this.notice) this.addText(684, 604, this.notice, { fontSize: "13px", color: "#e4b45e", wordWrap: { width: 548 } });
+    const status = this.notice || (kind === "backpack" ? "付费款按件购买，完整撤离后可以继续使用。" : "");
+    if (status) this.addText(684, 604, status, { fontSize: "13px", color: this.notice ? "#e4b45e" : "#aeb8bb", wordWrap: { width: 548 } });
   }
 
   private equipContainer(kind: StoredContainerSlot, id: string, purchase = false): void {
@@ -460,11 +464,11 @@ export class HubScene extends Phaser.Scene {
     if (result.ok) {
       this.profile = result.profile;
       this.profileStatus = result.loadStatus;
-      this.notice = purchase ? "已解锁并装备，可在下次配装时再次使用。" : "";
+      this.notice = purchase ? "已购买并装备一件背包。" : "";
     } else {
       this.reloadProfile();
       this.notice = result.error === "invalid_selection" ? "现有物资放不下，请先移回仓库再更换。"
-        : result.error === "insufficient_credits" ? "灰烬币不足，无法解锁。"
+        : result.error === "insufficient_credits" ? "灰烬币不足，无法购买。"
         : "当前无法更换容器，请检查行动或存档状态。";
     }
     this.render();

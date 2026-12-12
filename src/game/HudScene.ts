@@ -314,7 +314,7 @@ export class HudScene extends Phaser.Scene {
         .setText(
           won
             ? `${successText}\n\n按 R 返回灰烬前厅`
-            : "你倒在了灰烬地穴\n本次探索结束\n\n按 R 返回灰烬前厅",
+            : "你倒在了灰烬地穴\n本次携带的装备与物资已遗失\n\n按 R 返回灰烬前厅",
         )
         .setColor(won ? "#f4d69b" : "#d88479")
         .setVisible(true);

@@ -21,7 +21,7 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 
 ## 可选胸挂与背包
 
-在战前配装点击当前胸挂或背包，可预览隔舱、选择免费型号或解锁付费型号。突击胸挂和远征背包是默认组合。每件物资必须完整放入同一个通用隔舱，可旋转摆放。切换前会检查整备物品是否适配新组合。付费型号一次解锁，丢包或阵亡后仍可再次装备。出战使用开始行动时锁定的容器配置。
+在战前配装点击当前胸挂或背包，可预览隔舱、选择免费型号或购买付费背包。突击胸挂和远征背包是默认组合。每件物资必须完整放入同一个通用隔舱，可旋转摆放。切换前会检查整备物品是否适配新组合。每个付费型号可持有一件，出战时从持有列表领出。完整撤离返还该背包，丢包、阵亡或放弃行动会损失该背包，下一局默认使用免费远征款。背包价格显示在战前配装的购买按钮上。
 
 | 胸挂 | 格数 | 格式 |
 | --- | ---: | --- |
@@ -37,9 +37,9 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 | 轻型背包 | 25 | 4×4 + 3×2 + 1×3 |
 | 运输背包 | 32 | 6×3 + 3×4 + 2×1 |
 | 远征背包 | 42 | 4×5 + 四个 2×2 + 三个 2×1，免费 |
-| 拓仓背包 | 42 | 7×5 + 3×2 + 1×1，120 币解锁 |
-| 整仓背包 | 42 | 7×6 单仓，280 币解锁 |
-| 山地背包 | 44 | L 形主仓 32 格 + 4×2 + 2×2 |
+| 拓仓背包 | 42 | 7×5 + 3×2 + 1×1，240 币/件 |
+| 整仓背包 | 42 | 7×6 单仓，650 币/件 |
+| 山地背包 | 44 | L 形主仓 32 格 + 4×2 + 2×2，450 币/件 |
 
 侦察胸挂的总容量是 6 格，两个隔舱都放不下 2×3 红货。横式胸挂的主舱可以横向放入同一件红货。42 格背包的价格体现连续仓位大小，远征适合分装，拓仓和整仓能装下更多同类大件或更宽的单件物资。
 
@@ -63,7 +63,8 @@ The rig and backpack are peers in both the domain model and UI. Neither is a chi
 
 ### Death
 
-Death and insurance rules are intentionally separate from drop-pack extraction and will be added after the profile repository exists.
+- Deployed paid backpacks and their contents are lost on death or abandonment.
+- The next preparation uses the free Expedition backpack when the selected paid backpack was lost.
 
 ## Initial item sizes
 

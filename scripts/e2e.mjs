@@ -240,7 +240,7 @@ try {
     if (kind === "backpack") await saveArtworkPreview("ashen-backpack-tier-prices.png");
     const card = await page.evaluate((id) => {
       const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
-      const option = hub.children.getByName(`container-unlock:${id}`) ?? hub.children.getByName(`container-option:${id}`);
+      const option = hub.children.getByName(`container-buy:${id}`) ?? hub.children.getByName(`container-option:${id}`);
       return { x: option.x + option.width / 2, y: option.y + option.height / 2 };
     }, id);
     await clickGamePoint(card.x, card.y);
@@ -263,7 +263,7 @@ try {
     return rig.definitionId === "rig_patrol" && capacity(rig) === 14
       && backpack.definitionId === "backpack_cargo" && capacity(backpack) === 42
       && rig.pockets.length === 3 && backpack.pockets.length === 1
-      && profile.credits === 1611 && profile.unlockedContainerIds.includes("backpack_cargo")
+      && profile.credits === 1241 && !profile.ownedBackpackIds.includes("backpack_cargo") && profile.activeRun.paidBackpackId === "backpack_cargo"
       && profile.activeRun.containerChoice?.rig === rig.definitionId && profile.activeRun.containerChoice?.backpack === backpack.definitionId
       && rangedWeapon?.definitionId === "service_pistol";
   }), "The container choices and prepared weapon did not carry from the hub into the raid");
@@ -602,6 +602,29 @@ try {
     await page.evaluate(() => document.activeElement?.id !== "game-shell"),
     "Shift+Tab could not leave the focused game shell",
   );
+  await page.evaluate(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    run.closeLootPanel();
+    run.player.body.reset(run.dropPackExitPortal.x, run.dropPackExitPortal.y);
+  });
+  await page.locator("#game-shell").focus();
+  await page.keyboard.down("e");
+  await page.waitForFunction(() => {
+    const hud = window.__ASHEN_GAME__.scene.getScene("HudScene");
+    return hud.extractionObjects.some((object) => object.text?.includes("丢弃背包及背包内全部物品"));
+  });
+  await page.keyboard.up("e");
+  assert(await page.evaluate(() => !window.__ASHEN_GAME__.scene.getScene("HudScene").extractionObjects
+    .some((object) => object.text?.includes("650 币"))), "The extraction screen displayed the backpack price");
+  await saveArtworkPreview("ashen-paid-backpack-loss.png");
+  await page.keyboard.press("1");
+  await page.waitForFunction(() => {
+    const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
+    return run.runState === "won" && !run.loadout.backpack && !profile.activeRun
+      && profile.containerChoice.backpack === "backpack_expedition" && !profile.ownedBackpackIds.includes("backpack_cargo")
+      && profile.credits === 1241;
+  });
 
   await page.goto(`${BASE_URL}/?qa=chest`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));
