@@ -89,6 +89,7 @@ export interface ContainerDefinition {
   name: string;
   kind: ContainerKind;
   pockets: readonly PocketDefinition[];
+  purchasePrice?: number;
 }
 
 export interface ItemPlacement {
@@ -195,10 +196,35 @@ export const EXPEDITION_BACKPACK: ContainerDefinition = {
   name: "远征背包",
   kind: "backpack",
   pockets: [
+    { id: "main", offsetX: 0, offsetY: 0, width: 4, height: 5 },
+    { id: "front", offsetX: 5, offsetY: 0, width: 2, height: 2 },
+    { id: "side", offsetX: 8, offsetY: 0, width: 2, height: 2 },
+    { id: "front_lower", offsetX: 5, offsetY: 3, width: 2, height: 2 },
+    { id: "side_lower", offsetX: 8, offsetY: 3, width: 2, height: 2 },
+    { id: "strip_left", offsetX: 0, offsetY: 6, width: 2, height: 1 },
+    { id: "strip_center", offsetX: 3, offsetY: 6, width: 2, height: 1 },
+    { id: "strip_right", offsetX: 6, offsetY: 6, width: 2, height: 1 },
+  ],
+};
+
+const EXPANDED_BACKPACK: ContainerDefinition = {
+  id: "backpack_expanded",
+  name: "拓仓背包",
+  kind: "backpack",
+  purchasePrice: 120,
+  pockets: [
     { id: "main", offsetX: 0, offsetY: 0, width: 7, height: 5 },
     { id: "front", offsetX: 0, offsetY: 6, width: 3, height: 2 },
     { id: "utility", offsetX: 4, offsetY: 6, width: 1, height: 1 },
   ],
+};
+
+const CARGO_BACKPACK: ContainerDefinition = {
+  id: "backpack_cargo",
+  name: "整仓背包",
+  kind: "backpack",
+  purchasePrice: 280,
+  pockets: [{ id: "main", offsetX: 0, offsetY: 0, width: 7, height: 6 }],
 };
 
 export interface ContainerChoice {
@@ -237,7 +263,6 @@ export const CONTAINER_OPTIONS: Record<StoredContainerSlot, readonly ContainerDe
       { id: "side", offsetX: 7, offsetY: 0, width: 3, height: 4 },
       { id: "strip", offsetX: 0, offsetY: 4, width: 2, height: 1 },
     ] },
-    EXPEDITION_BACKPACK,
     { id: "backpack_mountain", name: "山地背包", kind: "backpack", pockets: [
       { id: "main", offsetX: 0, offsetY: 0, width: 6, height: 6, mask: [
         [true, true, true, true, true, true],
@@ -250,6 +275,9 @@ export const CONTAINER_OPTIONS: Record<StoredContainerSlot, readonly ContainerDe
       { id: "front", offsetX: 0, offsetY: 7, width: 4, height: 2 },
       { id: "side", offsetX: 7, offsetY: 2, width: 2, height: 2 },
     ] },
+    EXPEDITION_BACKPACK,
+    EXPANDED_BACKPACK,
+    CARGO_BACKPACK,
   ],
 };
 

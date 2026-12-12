@@ -393,14 +393,17 @@ export class HubScene extends Phaser.Scene {
     const equipped = containerDefinition(kind, this.profile.containerChoice?.[kind]);
     this.addText(684, 50, `选择${role}`, { fontSize: "20px", fontStyle: "bold", color: "#e3e8e9" });
     this.createButton(1120, 48, 112, 32, "返回物资", "secondary", () => this.chooseContainer());
+    const columns = kind === "rig" ? 3 : 4;
+    const cardWidth = kind === "rig" ? 178 : 132;
     CONTAINER_OPTIONS[kind].forEach((definition, index) => {
-      const x = 684 + index % 3 * 185;
-      const y = 106 + Math.floor(index / 3) * 212;
+      const x = 684 + index % columns * (cardWidth + 7);
+      const y = 106 + Math.floor(index / columns) * 212;
       const active = definition.id === equipped.id;
-      const card = this.add.rectangle(x, y, 178, 198, active ? 0x202624 : 0x121c21)
+      const price = this.profile.unlockedContainerIds?.includes(definition.id) ? 0 : definition.purchasePrice ?? 0;
+      const card = this.add.rectangle(x, y, cardWidth, 198, active ? 0x202624 : 0x121c21)
         .setName(`container-option:${definition.id}`).setOrigin(0).setDepth(4)
         .setStrokeStyle(active ? 2 : 1, active ? 0xd4a067 : 0x38464c);
-      if (!active) {
+      if (!active && !price) {
         card.setInteractive({ useHandCursor: true });
         card.on(Phaser.Input.Events.POINTER_OVER, () => card.setFillStyle(0x233237));
         card.on(Phaser.Input.Events.POINTER_OUT, () => card.setFillStyle(0x121c21));
@@ -410,12 +413,17 @@ export class HubScene extends Phaser.Scene {
       const capacity = containerCapacity(createEmptyContainer(definition, definition.id));
       this.addText(x + 13, y + 13, definition.name, { fontSize: "15px", fontStyle: "bold", color: "#e3e8e9" });
       this.addText(x + 13, y + 39, `${capacity} 格 · ${definition.pockets.length} 个隔舱`, { fontSize: "12px", color: "#9aa6aa" });
-      const sizes = definition.pockets.map(({ width, height, mask }) => `${width}×${height}${mask ? "折角" : ""}`);
-      this.addText(x + 13, y + 57, sizes.join(" / "), { fontSize: "11px", color: "#7d9098" });
+      const sizes = new Map<string, number>();
+      for (const { width, height, mask } of definition.pockets) {
+        const size = `${width}×${height}${mask ? "折角" : ""}`;
+        sizes.set(size, (sizes.get(size) ?? 0) + 1);
+      }
+      const layout = [...sizes].map(([size, count]) => count > 1 ? `${count}个${size}` : size).join(" / ");
+      this.addText(x + 11, y + 57, layout, { fontSize: "11px", color: "#7d9098", wordWrap: { width: cardWidth - 22 } });
       const bounds = pocketLayoutBounds(definition.pockets);
-      const cell = kind === "rig" ? 17 : 10.5;
-      const left = x + (178 - bounds.width * cell) / 2;
-      const top = y + 74 + (96 - bounds.height * cell) / 2;
+      const cell = kind === "rig" ? 17 : 9.5;
+      const left = x + (cardWidth - bounds.width * cell) / 2;
+      const top = y + 82 + (84 - bounds.height * cell) / 2;
       const artwork = this.add.graphics().setDepth(5);
       artwork.fillStyle(kind === "rig" ? 0x685039 : 0x284751, 0.88);
       artwork.lineStyle(1, kind === "rig" ? 0xc59b65 : 0x6da8b4, 0.8);
@@ -431,24 +439,33 @@ export class HubScene extends Phaser.Scene {
         }
       }
       this.objects.push(artwork);
-      this.addText(x + 89, y + 177, active ? "当前装备" : "点击装备", {
-        fontSize: "12px", color: active ? "#edc591" : "#b5c4c7",
-      }).setOrigin(0.5);
+      if (price) {
+        const canBuy = this.profile.credits >= price && this.profileStatus !== "unavailable" && this.profileStatus !== "unsupported";
+        this.createButton(x + 10, y + 165, cardWidth - 20, 26, `${canBuy ? "解锁" : "需"} ${price} 币`, "secondary",
+          () => this.equipContainer(kind, definition.id, true), canBuy).setName(`container-unlock:${definition.id}`);
+      } else {
+        const status = definition.purchasePrice ? "已解锁 · 装备" : "免费装备";
+        this.addText(x + cardWidth / 2, y + 177, active ? "当前装备" : status, {
+          fontSize: "12px", color: active ? "#edc591" : "#b5c4c7",
+        }).setOrigin(0.5);
+      }
     });
     const rule = kind === "rig" ? "丢包撤离可带走胸挂和其中的物资。" : "丢包撤离会放弃背包和其中的物资。";
     this.addText(684, 554, `物品须完整放入同一隔舱，可旋转摆放。\n${rule}`, { fontSize: "13px", color: "#aeb8bb", lineSpacing: 5 });
     if (this.notice) this.addText(684, 604, this.notice, { fontSize: "13px", color: "#e4b45e", wordWrap: { width: 548 } });
   }
 
-  private equipContainer(kind: StoredContainerSlot, id: string): void {
-    const result = commitContainerChoice(window.localStorage, kind, id);
+  private equipContainer(kind: StoredContainerSlot, id: string, purchase = false): void {
+    const result = commitContainerChoice(window.localStorage, kind, id, purchase);
     if (result.ok) {
       this.profile = result.profile;
       this.profileStatus = result.loadStatus;
-      this.notice = "";
+      this.notice = purchase ? "已解锁并装备，可在下次配装时再次使用。" : "";
     } else {
       this.reloadProfile();
-      this.notice = result.error === "invalid_selection" ? "现有物资放不下，请先移回仓库再更换。" : "当前无法更换容器，请检查行动或存档状态。";
+      this.notice = result.error === "invalid_selection" ? "现有物资放不下，请先移回仓库再更换。"
+        : result.error === "insufficient_credits" ? "灰烬币不足，无法解锁。"
+        : "当前无法更换容器，请检查行动或存档状态。";
     }
     this.render();
   }

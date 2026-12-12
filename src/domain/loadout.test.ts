@@ -48,17 +48,26 @@ function expectPlaced<T>(result: { ok: true; value: T } | { ok: false; error: st
 describe("container grid placement", () => {
   it.each([
     ["rig", [6, 9, 10, 12, 14]],
-    ["backpack", [20, 25, 32, 42, 44]],
-  ] as const)("offers five usable %s layouts with distinct capacities", (kind, capacities) => {
+    ["backpack", [20, 25, 32, 44, 42, 42, 42]],
+  ] as const)("offers usable %s layouts at the listed capacities", (kind, capacities) => {
     const definitions = CONTAINER_OPTIONS[kind];
-    expect(new Set(definitions.map(({ id }) => id)).size).toBe(5);
+    expect(new Set(definitions.map(({ id }) => id)).size).toBe(capacities.length);
     expect(definitions.map((definition) => containerCapacity(createEmptyContainer(definition, definition.id))))
       .toEqual(capacities);
     for (const definition of definitions) {
       const cargo = item({ id: "cargo", width: 2, height: 3, tags: ["red_cargo", "valuable"] });
-      expect(definition.pockets.length).toBeGreaterThan(1);
       expect(autoPlaceItem(createEmptyContainer(definition, definition.id), cargo).ok).toBe(definition.id !== "rig_scout");
     }
+  });
+
+  it("requires larger same-capacity backpack compartments for wider cargo", () => {
+    const layouts = CONTAINER_OPTIONS.backpack.filter(({ id }) => ["backpack_expedition", "backpack_expanded", "backpack_cargo"].includes(id));
+    const containers = layouts.map((definition) => createEmptyContainer(definition, definition.id));
+    expect(containers.map(containerCapacity)).toEqual([42, 42, 42]);
+    const wide = item({ id: "wide", width: 6, height: 3 });
+    const oversize = item({ id: "big", width: 6, height: 6 });
+    expect(containers.map((pack) => autoPlaceItem(pack, wide).ok)).toEqual([false, true, true]);
+    expect(containers.map((pack) => autoPlaceItem(pack, oversize).ok)).toEqual([false, false, true]);
   });
 
   it.each([
@@ -320,13 +329,13 @@ describe("cross-container transactions", () => {
     const withMoving = expectPlaced(
       placeItem(createEmptyContainer(EXPEDITION_BACKPACK, "bag-1"), "main", moving, 0, 0),
     );
-    const backpack = expectPlaced(placeItem(withMoving, "main", blocker, 3, 2));
+    const backpack = expectPlaced(placeItem(withMoving, "main", blocker, 2, 2));
     const loadout: LoadoutState = {
       rig: createEmptyContainer(ASSAULT_RIG, "rig-1"),
       backpack,
     };
 
-    const result = moveStoredItemToPosition(loadout, moving.id, "backpack", "backpack", "main", 3, 2);
+    const result = moveStoredItemToPosition(loadout, moving.id, "backpack", "backpack", "main", 2, 2);
 
     expect(result).toEqual({ ok: false, error: "item_overlaps" });
     expect(loadout.backpack?.pockets[0].placements.map((placement) => placement.item.id)).toEqual([

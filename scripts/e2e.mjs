@@ -229,15 +229,18 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.preparedItemIds.length === 1);
   for (const [kind, id, expectedCapacity, x] of [
     ["rig", "rig_patrol", 14, 338],
-    ["backpack", "backpack_mountain", 44, 532],
+    ["backpack", "backpack_cargo", 42, 532],
   ]) {
     await clickGamePoint(x, 584);
     await page.waitForFunction((kind) => {
       const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
-      return hub.preparationContainer === kind && hub.objects.filter((object) => object.name?.startsWith("container-option:")).length === 5;
+      return hub.preparationContainer === kind
+        && hub.objects.filter((object) => object.name?.startsWith("container-option:")).length === (kind === "rig" ? 5 : 7);
     }, kind);
+    if (kind === "backpack") await saveArtworkPreview("ashen-backpack-tier-prices.png");
     const card = await page.evaluate((id) => {
-      const option = window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName(`container-option:${id}`);
+      const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
+      const option = hub.children.getByName(`container-unlock:${id}`) ?? hub.children.getByName(`container-option:${id}`);
       return { x: option.x + option.width / 2, y: option.y + option.height / 2 };
     }, id);
     await clickGamePoint(card.x, card.y);
@@ -258,8 +261,9 @@ try {
     const capacity = (container) => container.pockets.reduce((count, { definition }) =>
       count + (definition.mask?.flat().filter(Boolean).length ?? definition.width * definition.height), 0);
     return rig.definitionId === "rig_patrol" && capacity(rig) === 14
-      && backpack.definitionId === "backpack_mountain" && capacity(backpack) === 44
-      && rig.pockets.length === 3 && backpack.pockets.length === 3
+      && backpack.definitionId === "backpack_cargo" && capacity(backpack) === 42
+      && rig.pockets.length === 3 && backpack.pockets.length === 1
+      && profile.credits === 1611 && profile.unlockedContainerIds.includes("backpack_cargo")
       && profile.activeRun.containerChoice?.rig === rig.definitionId && profile.activeRun.containerChoice?.backpack === backpack.definitionId
       && rangedWeapon?.definitionId === "service_pistol";
   }), "The container choices and prepared weapon did not carry from the hub into the raid");
@@ -1092,14 +1096,14 @@ try {
     scene.emitLootState();
     const zones = game.scene.getScene("HudScene").loadoutDropZones;
     const { x: originX, y: originY, cell, height } = zones.find((zone) => zone.container === "backpack" && zone.pocketId === "main");
-    const front = zones.find((zone) => zone.container === "backpack" && zone.pocketId === "front");
+    const front = zones.find((zone) => zone.container === "backpack" && zone.pocketId === "strip_left");
     const bounds = document.querySelector("canvas").getBoundingClientRect();
     const screenPoint = (x, y) => ({
       x: bounds.left + (x / 1280) * bounds.width,
       y: bounds.top + (y / 720) * bounds.height,
     });
     const start = screenPoint(originX + (placement.x + 1.4) * cell, originY + (placement.y + 1.4) * cell);
-    const end = screenPoint(originX + 4.65 * cell, originY + 3.6 * cell);
+    const end = screenPoint(originX + 3.65 * cell, originY + 3.6 * cell);
     const gap = screenPoint(originX + 1.4 * cell, (originY + height * cell + front.y) / 2);
     return {
       itemId: placement.item.id,
@@ -1109,7 +1113,7 @@ try {
       endY: end.y,
       gap,
       cell,
-      snapX: originX + 3 * cell,
+      snapX: originX + 2 * cell,
       snapY: originY + 2 * cell,
       originalSize,
     };
@@ -1133,7 +1137,7 @@ try {
       (itemId) => {
         const placements = window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.backpack.pockets[0].placements;
         const placement = placements.find((entry) => entry.item.id === itemId);
-        return placement?.x === 3 && placement?.y === 2;
+        return placement?.x === 2 && placement?.y === 2;
       },
       dragSetup.itemId,
       { timeout: 3_000 },

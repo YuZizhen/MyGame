@@ -171,13 +171,30 @@ describe("container choice", () => {
     const storage = new MemoryStorage();
     const cargo = { ...item("wide-cargo", 50), width: 7, height: 5 };
     saveProfile(storage, { ...createDefaultProfile(), warehouse: [cargo] });
-    expect(commitContainerChoice(storage, "backpack", EXPEDITION_BACKPACK.id).ok).toBe(true);
+    expect(commitContainerChoice(storage, "backpack", "backpack_expanded", true).ok).toBe(true);
     expect(commitPreparedToggle(storage, cargo.id, { fitForDeployment: true }).ok).toBe(true);
     const previous = loadProfile(storage).profile;
     expect(commitContainerChoice(storage, "backpack", "backpack_mountain")).toEqual({ ok: false, error: "invalid_selection" });
     expect(commitContainerChoice(storage, "rig", "backpack_transport")).toEqual({ ok: false, error: "invalid_selection" });
     expect(loadProfile(storage).profile).toEqual(previous);
     expect(commitRunStart(storage, "wide-gear", 15).ok).toBe(true);
+  });
+
+  it("charges for a backpack unlock once and persists it through extraction", () => {
+    const storage = new MemoryStorage();
+    saveProfile(storage, { ...createDefaultProfile(), credits: 279 });
+    expect(commitContainerChoice(storage, "backpack", "backpack_cargo")).toEqual({ ok: false, error: "container_locked" });
+    expect(commitContainerChoice(storage, "backpack", "backpack_cargo", true)).toEqual({ ok: false, error: "insufficient_credits" });
+    expect(loadProfile(storage).profile.credits).toBe(279);
+    expect(commitContainerChoice(storage, "backpack", "backpack_expanded", true).ok).toBe(true);
+    expect(commitContainerChoice(storage, "backpack", EXPEDITION_BACKPACK.id).ok).toBe(true);
+    expect(commitContainerChoice(storage, "backpack", "backpack_expanded", true).ok).toBe(true);
+    const started = commitRunStart(storage, "paid-pack", 15);
+    if (!started.ok) throw new Error(started.error);
+    expect(started.profile.credits).toBe(159);
+    const packed = previewDeployment([], started.profile.activeRun?.containerChoice)!;
+    const extracted = applyExtraction(started.profile, settleExtraction(packed, "drop_pack"), 20, "paid-pack");
+    expect(extracted.unlockedContainerIds).toEqual(["backpack_expanded"]);
   });
 });
 
