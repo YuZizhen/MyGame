@@ -44,6 +44,14 @@ npm run dev
 
 `npm run check` 会运行单元测试和生产构建。浏览器回归使用 `npm run test:e2e`。
 
+## 3D 猎人试演
+
+启动开发服务器后，在本地地址后加上 `/hunter.html` 即可进入独立试演场。浏览器需要支持 WebGL 2。试演场只演示角色、装备与镜头，不读写主游戏存档。
+
+按 `C` 切换近景和战斗俯视，拖动鼠标旋转镜头，滚轮缩放。用 `WASD` 移动，`Shift` 翻滚，`1` / `2` 切换长剑和法杖，左键或空格播放攻击动作。
+
+`npm run preview:hunter` 将模型、材质与脚本打包为可双击打开的 `hunter-preview.html`。`npm run test:hunter` 会重新打包并在离线浏览器里检查操作和动作切换。
+
 ## GitHub Pages 发布
 
 仓库的 **Settings → Pages → Build and deployment → Source** 使用 **GitHub Actions**。向 `codex/container-system-hardening` 推送后，工作流会测试并发布 `dist/`。 [发布记录](https://github.com/YuZizhen/MyGame/actions)

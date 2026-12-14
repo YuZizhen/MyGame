@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>余烬猎人 · 灰烬地穴 3D 试演</title>
+    <link rel="stylesheet" href="./src/hunter/stage.css" />
+  </head>
+  <body>
+    <canvas aria-label="余烬猎人三维试演场"></canvas>
+    <header>
+      <div class="brand">
+        <i></i>
+        <div>灰 烬 地 穴<small>ASHEN VAULT</small></div>
+      </div>
+      <nav aria-label="镜头">
+        <button id="portrait" aria-pressed="true">角色近景</button
+        ><button id="battle" aria-pressed="false">战斗俯视</button>
+      </nav>
+    </header>
+    <aside>
+      <small>3D &nbsp; / &nbsp; 猎人试演</small>
+      <h1>余烬猎人</h1>
+      <div class="divider"></div>
+      <div class="gear">
+        <button id="sword" aria-pressed="true"><kbd>1</kbd>铁誓长剑</button
+        ><button id="staff" aria-pressed="false"><kbd>2</kbd>结晶法杖</button>
+      </div>
+    </aside>
+    <footer>
+      <span><kbd>WASD</kbd>移动</span><span><kbd>Shift</kbd>翻滚</span><span><kbd>空格</kbd>攻击</span
+      ><span><kbd>C</kbd>切换镜头</span><span>拖动旋转 · 滚轮缩放</span>
+      <a href="./">返回前厅 ↗</a>
+    </footer>
+    <div id="status" role="status">进入试演场…</div>
+    <script type="module" src="./src/hunter/main.ts"></script>
+  </body>
+</html>
