@@ -117,7 +117,7 @@ const FLAVOR_BY_DEFINITION: Record<string, string> = {
   arc_cell: "矿晶内部储存着不稳定的雷能，用于雷弧发射器。",
   crystal_staff: "青铜爪托住一整块寒晶，寒气沿杖身的木纹向外蔓延。",
   frost_shard: "反复结霜的晶簇，供结晶法杖发射。",
-  crystal_saw: "紫晶驱动环上的锯齿，连续切进猎物的甲壳。",
+  crystal_saw: "紫晶驱动长锯链，咬住甲壳时会迸出紫色碎屑。",
   salvaged_magazine: "从旧时代武器上拆下的弹匣，结构尚且完整。",
   flash_charge: "撞击后会释放强光的炼金药剂。",
   ember_gem: "内部仍有微弱余烬流动的半透明宝石。",
@@ -163,7 +163,7 @@ export function describeItem(item: PresentableItem): ItemPresentation {
       : ammo === "arc" ? "电弧命中后最多跳跃两次，伤害逐次降低。"
       : ammo === "frost" ? "发射霜晶，命中会减速。短时间两次命中可冻结普通小怪，精英和首领只会减速。"
       : "装备后可远程射击。";
-    const meleeUse = definitionId === "crystal_saw" ? "按住攻击，连续切割面前最近的敌人。无需弹药。"
+    const meleeUse = definitionId === "crystal_saw" ? "按住左键或空格起转，贴近并对准目标持续切割。松开停锯，无需弹药。"
       : "可装备到 1 号近战槽，随时切换使用。";
     return {
       category: ranged ? "远程武器" : "近战武器",

@@ -228,6 +228,8 @@ export class GameScene extends Phaser.Scene {
   private hp = PLAYER_MAX_HP;
   private reloadAction?: ReloadAction;
   private attackTrigger?: { pointer: Phaser.Input.Pointer; downTime: number };
+  private sawStartedAt?: number;
+  private sawContact = false;
   private flyingCrystals: FlyingCrystal[] = [];
   private aimDistance = 200;
   private medicalAction?: MedicalAction;
@@ -408,7 +410,8 @@ export class GameScene extends Phaser.Scene {
         const roll = now < this.rollingUntil ? 1 - (this.rollingUntil - now) / 380 : 0;
         const reload = this.reloadAction;
         const progress = reload ? Phaser.Math.Clamp((now - reload.startedAt) / (reload.completesAt - reload.startedAt), 0, 1) : 0;
-        const item = this.selectedWeaponSlot === 2 ? this.loadout.rangedWeapon : this.loadout.weapon;
+        const item = this.selectedWeaponSlot === 2 && this.sawStartedAt === undefined ? this.loadout.rangedWeapon : this.loadout.weapon;
+        view.saw(this.sawStartedAt !== undefined, this.sawContact);
         view.render(this.cameras.main, now, weaponLook(item), roll, roll ? this.rollDirection.angle() : this.facing,
           Math.sin(progress * Math.PI), this.pauseMenuOpen || this.runState !== "playing");
       }, view => { this.vaultView = view; });
@@ -433,7 +436,14 @@ export class GameScene extends Phaser.Scene {
       this.qaExtractionMode = qaMode === "extract-normal" ? "normal" : qaMode === "extract-drop" ? "drop_pack" : undefined;
     }
 
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, this.updateSaw, this);
+    this.events.on(Phaser.Scenes.Events.PAUSE, this.stopSaw, this);
+    this.game.events.on(Phaser.Core.Events.BLUR, this.stopSaw, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.stopSaw();
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, this.updateSaw, this);
+      this.events.off(Phaser.Scenes.Events.PAUSE, this.stopSaw, this);
+      this.game.events.off(Phaser.Core.Events.BLUR, this.stopSaw, this);
       this.input.off(Phaser.Input.Events.POINTER_DOWN, this.handlePointerAttack, this);
       this.input.keyboard?.off("keydown", this.handlePanelKeyDown, this);
       this.game.events.off("input:inventory-toggle", this.handleInventoryShortcut, this);
@@ -1773,11 +1783,13 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (input.lengthSq() > 0) input.normalize();
-    const attackSlowdown = time < this.attackReadyAt - this.currentWeaponStats().attackIntervalMs * 0.54 ? 0.45 : 1;
+    const attackSlowdown = this.sawStartedAt !== undefined ? 0.68 :
+      time < this.attackReadyAt - this.currentWeaponStats().attackIntervalMs * 0.54 ? 0.45 : 1;
     const speed = PLAYER_SPEED * (this.reloadAction ? RELOAD_MOVE_MULTIPLIER : attackSlowdown);
     this.player.setVelocity(input.x * speed, input.y * speed);
 
     const pressed = Phaser.Input.Keyboard.JustDown(this.controls.attack);
+    if (this.selectedWeaponSlot === 1 && meleeLook(this.loadout.weapon) === "crystal-saw") return;
     const trigger = this.attackTrigger;
     const pointerHeld = trigger && trigger.pointer.leftButtonDown() && trigger.pointer.downTime === trigger.downTime;
     if (pressed || (this.repeatsAttackWhenHeld() && (this.controls.attack.isDown || pointerHeld))) this.performAttack(time);
@@ -1836,6 +1848,7 @@ export class GameScene extends Phaser.Scene {
     if (this.lootPanelOpen || this.extractionPanelOpen || this.pauseMenuOpen) return;
     if (!pointer.leftButtonDown()) return;
     this.attackTrigger = this.repeatsAttackWhenHeld() ? { pointer, downTime: pointer.downTime } : undefined;
+    if (this.selectedWeaponSlot === 1 && meleeLook(this.loadout.weapon) === "crystal-saw") return;
     this.performAttack(this.time.now);
   }
 
@@ -1857,17 +1870,13 @@ export class GameScene extends Phaser.Scene {
 
   private performMeleeAttack(time: number, weaponStats: WeaponStats): void {
     if (this.reloadAction || time < this.attackReadyAt || time < this.controlLockedUntil) return;
-    this.attackReadyAt = time + weaponStats.attackIntervalMs;
     const weapon = this.loadout.weapon;
     const look = meleeLook(weapon);
+    if (look === "crystal-saw") return;
+    this.attackReadyAt = time + weaponStats.attackIntervalMs;
     const axe = look === "axe";
-    const saw = look === "crystal-saw";
     this.hunterArtwork?.swing(time, weapon, this.selectedWeaponSlot === 2);
     this.vaultView?.swing(time, look, weaponStats.attackIntervalMs);
-    if (saw) {
-      this.performSawCut(weaponStats);
-      return;
-    }
     this.game.events.emit("audio:event", axe ? "player.melee.axe" : "player.melee.swing");
 
     const range = 112;
@@ -1897,23 +1906,53 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private performSawCut(stats: WeaponStats): void {
+  private stopSaw(): void {
+    if (this.sawStartedAt === undefined) return;
+    this.sawStartedAt = undefined;
+    this.sawContact = false;
+    this.game.events.emit("audio:saw", false, false);
+  }
+
+  // A single held action. The damage clock never restarts the pose or the motor.
+  private updateSaw(time: number): void {
+    const trigger = this.attackTrigger;
+    const held = this.controls.attack.isDown ||
+      (trigger?.pointer.leftButtonDown() && trigger.pointer.downTime === trigger.downTime);
+    const stats = this.loadout.weapon?.weaponStats;
+    if (!stats || meleeLook(this.loadout.weapon) !== "crystal-saw" ||
+        !(this.controls.emergencyMelee.isDown || (this.selectedWeaponSlot === 1 && held)) ||
+        this.runState !== "playing" || this.pauseMenuOpen || this.lootPanelOpen || this.extractionPanelOpen ||
+        this.searchChest || this.reloadAction || time < this.rollingUntil || time < this.controlLockedUntil) {
+      this.stopSaw();
+      return;
+    }
+    if (this.sawStartedAt === undefined) {
+      if (time < this.attackReadyAt) return;
+      this.sawStartedAt = time;
+      this.game.events.emit("audio:event", "weapon.saw.spin");
+      this.game.events.emit("audio:saw", true, false);
+    }
+    if (time - this.sawStartedAt < 125) return;
     const range = stats.range ?? 72;
-    const spread = Phaser.Math.DegToRad(38);
-    showSweep(this, this.player, { radius: range, facing: this.facing, spread }, "crystal-saw");
-    this.game.events.emit("audio:event", "weapon.saw.spin");
+    const dx = Math.cos(this.facing), dy = Math.sin(this.facing);
     let target: MobState | undefined;
     let nearest = Infinity;
     for (const mob of this.mobs) {
       if (!this.canDamageMob(mob)) continue;
       const distance = Phaser.Math.Distance.BetweenPoints(this.player, mob.sprite);
       if (distance >= nearest || distance > range + (mob.isBoss ? 45 : 16)) continue;
-      const angle = Phaser.Math.Angle.BetweenPoints(this.player, mob.sprite);
-      if (Math.abs(Phaser.Math.Angle.Wrap(angle - this.facing)) > spread || !this.hasLineOfSight(mob.sprite.x, mob.sprite.y)) continue;
+      const x = mob.sprite.x - this.player.x, y = mob.sprite.y - this.player.y;
+      if (x * dx + y * dy <= 0 || Math.abs(x * dy - y * dx) > (mob.isBoss ? 54 : 23) ||
+          !this.hasLineOfSight(mob.sprite.x, mob.sprite.y)) continue;
       target = mob;
       nearest = distance;
     }
-    if (!target) return;
+    if (this.sawContact !== Boolean(target)) {
+      this.sawContact = Boolean(target);
+      this.game.events.emit("audio:saw", true, this.sawContact);
+    }
+    if (!target || time < this.attackReadyAt) return;
+    this.attackReadyAt = time + stats.attackIntervalMs;
     const critical = this.hitWithWeapon(target, this.player, stats, "saw-hit", target.isBoss ? 5 / 6 : 1);
     this.game.events.emit("audio:event", critical ? "combat.critical" : "weapon.saw.cut");
   }

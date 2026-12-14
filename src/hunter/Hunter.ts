@@ -322,7 +322,17 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture, inDun
   return {
     root,
     tip,
-    pose(t: number, phase: number, run: number, roll: number, attack: number, look: Relic, reload = 0) {
+    pose(
+      t: number,
+      phase: number,
+      run: number,
+      roll: number,
+      attack: number,
+      look: Relic,
+      reload = 0,
+      drive = 0,
+      loaded = false,
+    ) {
       const magic = look === "crystal-staff";
       const fold = sin(PI * roll),
         hit = sin(PI * attack) ** 2,
@@ -387,7 +397,22 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture, inDun
           .copy(aim.invert())
           .multiply(sight.setFromEuler(new T.Euler(Math.PI / 2 - 0.11 * hit - 0.85 * reload, 0.19, 0, "YXZ")));
       }
-      equip(look, hit, t);
+      if (look === "crystal-saw") {
+        const tremor = drive * sin(87 * t) * (loaded ? 0.033 : 0.011);
+        chest.rotation.x += drive * 0.16;
+        const { arm, fore } = limbs[0];
+        arm.rotation.set(-0.69 - 0.23 * drive + tremor, 0.38, -0.11);
+        fore.rotation.x = -0.67;
+        limbs[1].arm.rotation.set(-1.04 - tremor, -0.58, 0.11);
+        limbs[1].fore.rotation.x = -0.87;
+        aim.copy(hips.quaternion).multiply(chest.quaternion).multiply(arm.quaternion).multiply(fore.quaternion);
+        grip.quaternion
+          .copy(aim.invert())
+          .multiply(
+            sight.setFromEuler(new T.Euler(Math.PI / 2 + 0.32 * (1 - drive) + tremor, 0.025, -0.09, "YXZ")),
+          );
+      }
+      equip(look, hit, t, drive, loaded);
       blade.visible = look === "blade";
       staff.visible = magic;
       orbit.rotation.set(0.4 * sin(t * 3), t * 1.7, t * 1.35);

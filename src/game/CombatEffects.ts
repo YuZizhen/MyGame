@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import type { MeleeLook, RangedLook } from "./WeaponAppearance";
+import type { RangedLook } from "./WeaponAppearance";
 
 type Point = { x: number; y: number };
 type Arc = { radius: number; facing: number; spread: number };
@@ -21,7 +21,6 @@ const BURSTS = {
 const SWEEPS = {
   blade: { name: "sweep", color: 0x83cadd, edge: 0xe7faff, duration: 156, glow: 12, width: 15, edgeWidth: 2, speed: 1.9 },
   axe: { name: "axe-sweep", color: 0xf58b3b, edge: 0xffdda6, duration: 285, glow: 24, width: 34, edgeWidth: 4, speed: 1.4 },
-  "crystal-saw": { name: "saw-sweep", color: 0xa963ec, edge: 0xffdebc, duration: 145, glow: 18, width: 21, edgeWidth: 3, speed: 1.6 },
   boss: { name: "boss-sweep", color: 0xff5e35, edge: 0xffedc7, duration: 295, glow: 24, width: 32, edgeWidth: 4, speed: 1.55 },
 } as const;
 
@@ -34,7 +33,7 @@ function transient(scene: Phaser.Scene, name: string, origin: Point): Phaser.Gam
   return scene.add.graphics().setPosition(origin.x, origin.y).setDepth(4990).setName(`combat-fx:${name}`);
 }
 
-export function showSweep(scene: Phaser.Scene, origin: Point, arc: Arc, look: MeleeLook | "boss" = "blade"): void {
+export function showSweep(scene: Phaser.Scene, origin: Point, arc: Arc, look: keyof typeof SWEEPS = "blade"): void {
   const style = SWEEPS[look];
   const stroke = transient(scene, style.name, origin);
   const start = arc.facing - arc.spread;

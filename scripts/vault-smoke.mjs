@@ -77,23 +77,30 @@ try {
   await page.keyboard.up("r");
   assert.equal(await page.locator(".vault3d").count(), 0);
   console.log("Chest search, pickup, extraction and 3D cleanup passed");
-  assert(await page.evaluate(() => !window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName("vault-view-switch")));
+  assert(
+    await page.evaluate(
+      () => !window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName("vault-view-switch"),
+    ),
+  );
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
-  assert(await page.evaluate(() => {
-    const before = localStorage.getItem("ashen-vault.profile");
-    const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
-    const get = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
-      return type === "webgl2" ? null : get.call(this, type, ...args);
-    };
-    try {
-      hub.startExploration();
-      return hub.notice.includes("WebGL 2") && localStorage.getItem("ashen-vault.profile") === before;
-    } finally {
-      HTMLCanvasElement.prototype.getContext = get;
-    }
-  }), "Unavailable WebGL 2 should not consume gear");
+  assert(
+    await page.evaluate(() => {
+      const before = localStorage.getItem("ashen-vault.profile");
+      const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        return type === "webgl2" ? null : get.call(this, type, ...args);
+      };
+      try {
+        hub.startExploration();
+        return hub.notice.includes("WebGL 2") && localStorage.getItem("ashen-vault.profile") === before;
+      } finally {
+        HTMLCanvasElement.prototype.getContext = get;
+      }
+    }),
+    "Unavailable WebGL 2 should not consume gear",
+  );
   await page.keyboard.press("Enter");
   await page.waitForSelector(".vault3d");
   await page.mouse.move(915, 545);
@@ -137,17 +144,41 @@ try {
     s.selectWeaponSlot(1);
     return seen;
   });
-  for (const look of [
-    "axe",
-    "pistol",
-    "rifle",
-    "ember-projector",
-    "arc-projector",
-    "crystal-staff",
-    "crystal-saw",
-  ]) {
+  for (const look of ["axe", "pistol", "rifle", "ember-projector", "arc-projector", "crystal-staff"]) {
     assert(looks.includes(look), "Missing 3D attack for " + look);
   }
+  assert(!looks.includes("crystal-saw"), "The saw must not trigger a swing");
+  await page.evaluate(async () => {
+    const { MARKET_CATALOG } = await import("/src/profile/profileStore.ts");
+    const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    window.beforeSaw = s.loadout;
+    const weapon = MARKET_CATALOG.find(({ sku }) => sku === "crystal_saw").item;
+    s.loadout = { ...s.loadout, weapon };
+    window.sawTrace = { starts: 0, stops: 0, swings: 0 };
+    s.game.events.on("audio:saw", (active, contact) => {
+      if (!active) window.sawTrace.stops++;
+      else if (!contact) window.sawTrace.starts++;
+    });
+    window.originalSwing = s.vaultView.swing;
+    s.vaultView.swing = () => window.sawTrace.swings++;
+  });
+  await page.mouse.down();
+  await page.waitForFunction(() => {
+    const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    return s.time.now - s.sawStartedAt > 520;
+  });
+  await capture("vault-saw");
+  await page.mouse.up();
+  await page.waitForFunction(() => window.sawTrace.stops === 1);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      s.loadout = window.beforeSaw;
+      s.vaultView.swing = window.originalSwing;
+      return window.sawTrace;
+    }),
+    { starts: 1, stops: 1, swings: 0 },
+  );
   console.log("Alternate 3D equipment and attack effects passed");
   await page.keyboard.down("Shift");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").rollReadyAt > 0);
@@ -165,7 +196,12 @@ try {
   assert(
     await page.evaluate(() => {
       const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
-      return s.cameras.main.transparent && s.vaultView && s.loadout === window.__savedLoadout && s.runState === "playing";
+      return (
+        s.cameras.main.transparent &&
+        s.vaultView &&
+        s.loadout === window.__savedLoadout &&
+        s.runState === "playing"
+      );
     }),
     "3D retry should preserve the current run",
   );

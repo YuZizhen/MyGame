@@ -23,6 +23,8 @@ export class GameAudio {
   private context?: AudioContext;
   private master?: GainNode;
   private combat?: CombatSound;
+  private motor?: { source: AudioBufferSourceNode; gain: GainNode };
+  private motorBuffer?: AudioBuffer;
   private noiseBuffer?: AudioBuffer;
   private muted = false;
   private volume = 0.42;
@@ -35,6 +37,7 @@ export class GameAudio {
   start(): void {
     this.loadSettings();
     this.game.events.on("audio:event", this.handleEvent, this);
+    this.game.events.on("audio:saw", this.updateMotor, this);
     this.game.events.on("audio:set-muted", this.handleSetMuted, this);
     this.game.events.on("audio:set-volume", this.handleSetVolume, this);
     window.addEventListener("pointerdown", this.unlock, { capture: true });
@@ -59,6 +62,9 @@ export class GameAudio {
   }
 
   destroy(): void {
+    this.game.events.off("audio:saw", this.updateMotor, this);
+    this.updateMotor(false);
+    this.motorBuffer = undefined;
     this.game.events.off("audio:event", this.handleEvent, this);
     this.game.events.off("audio:set-muted", this.handleSetMuted, this);
     this.game.events.off("audio:set-volume", this.handleSetVolume, this);
@@ -125,6 +131,45 @@ export class GameAudio {
     } catch {
       // Keep the current in-memory setting if browser storage is unavailable.
     }
+  }
+
+  private updateMotor(active: boolean, contact = false): void {
+    const ctx = this.context;
+    if (!ctx || !this.master) return;
+    const now = ctx.currentTime;
+    if (!active) {
+      if (!this.motor) return;
+      const { source, gain } = this.motor;
+      this.motor = undefined;
+      source.playbackRate.setTargetAtTime(.32, now, .047);
+      gain.gain.setTargetAtTime(0, now, .032);
+      source.stop(now + .18);
+      return;
+    }
+    if (!this.motor) {
+      // Integer partials keep the one-second loop seamless at every playback rate.
+      if (!this.motorBuffer) {
+        this.motorBuffer = ctx.createBuffer(1, 24000, 24000);
+        const data = this.motorBuffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) {
+          const a = i * Math.PI * 2 / data.length;
+          const rotor = a * 91 + .32 * Math.sin(13*a) + .18 * Math.sin(27*a);
+          const rasp = Math.sin(9*rotor + 2.4*Math.sin(52*a)) + .54*Math.sin(17*rotor);
+          data[i] = Math.tanh(Math.sin(rotor) + .71*Math.sin(2*rotor) + .34*rasp + .22*Math.sin(5*rotor));
+        }
+      }
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = this.motorBuffer;
+      source.loop = true;
+      source.playbackRate.value = .43;
+      gain.gain.value = 0;
+      source.connect(gain).connect(this.master);
+      source.start();
+      this.motor = { source, gain };
+    }
+    this.motor.source.playbackRate.setTargetAtTime(contact ? .86 : 1.18, now, .055);
+    this.motor.gain.gain.setTargetAtTime(contact ? .31 : .21, now, .025);
   }
 
   private handleEvent(eventName: string, payload?: AudioEventPayload): void {

@@ -135,10 +135,18 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
       py = player.y,
       previous = 0;
     let strike: { start: number; duration: number; look: Relic } | undefined;
+    let cutting = false,
+      loaded = false,
+      drive = 0;
     return {
       dispose,
       guardian,
       impact: impacts.burst,
+      saw(active: boolean, contact: boolean) {
+        cutting = active;
+        loaded = contact;
+        if (active) strike = undefined;
+      },
       swing(time: number, look: Relic, interval: number) {
         strike = { start: time, duration: Math.min(interval, look === "axe" ? 620 : 460), look };
       },
@@ -186,7 +194,8 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
         hero.root.rotation.y = Math.PI / 2 - heading;
         hurt.visible = player.isTinted;
         hurt.material.opacity = 0.74;
-        hero.pose(elapsed, stride, travel, roll, action, strike?.look ?? look, reload);
+        drive = T.MathUtils.damp(drive, cutting ? 1 : 0, 19, dt);
+        hero.pose(elapsed, stride, travel, roll, action, strike?.look ?? look, reload, drive, loaded);
         const near = (x: number, y: number) =>
           Math.abs(x / unit - cx) < w / 2 + 2 && Math.abs(y / unit - cy) < h / 2 + 3;
         for (const { e, model, animate } of enemies) {
