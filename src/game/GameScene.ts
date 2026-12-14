@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { RENDER_SCALE } from "./Display";
 import { createFlyingCrystal, showArcBolt, showBossShockwave, showFlameCone, showFreezeBurst, showImpact, showShot, showSweep, type BurstKind } from "./CombatEffects";
 import { meleeLook, rangedLook, weaponLook } from "./WeaponAppearance";
-import { mountVault, uses3D, type VaultRenderer } from "./VaultView";
+import { mountVault, type VaultRenderer } from "./VaultView";
 import { applyCrystalChill, chilledMovement, type CrystalChill } from "./CrystalChill";
 import { crystalContactDistance } from "./CrystalProjectile";
 import { AXE_STUMBLE_MS, AXE_STUMBLE_RECOVERY_MS, enemyHitPose, stumbleSpeed, type EnemyHitReaction } from "./EnemyHitReaction";
@@ -310,13 +310,12 @@ export class GameScene extends Phaser.Scene {
     this.drawDungeon();
     this.createWalls();
     this.createPlayer();
-    const in3D = uses3D(this);
-    const covered = in3D ? this.children.list.filter(o => o !== this.corruptionAura && o.name !== "vault-embers") : [];
+    const covered = this.children.list.filter(o => o !== this.corruptionAura && o.name !== "vault-embers");
     this.createDropPackExitPortal();
     this.createChests();
     const enemyStart = this.children.list.length;
     this.createEnemies();
-    if (in3D) covered.push(...this.children.list.slice(enemyStart));
+    covered.push(...this.children.list.slice(enemyStart));
     this.createFog();
     this.createControls();
 
@@ -401,9 +400,10 @@ export class GameScene extends Phaser.Scene {
     this.discoverRoom(this.dungeon.startRoom);
     this.updateFog(true);
 
-    if (in3D) {
+    {
       const image = this.textures.get(VAULT_ART.materials).getSourceImage();
-      if (image instanceof HTMLImageElement) mountVault(this, {
+      if (!(image instanceof HTMLImageElement)) throw new Error("缺少 3D 地牢材质");
+      mountVault(this, {
         image, dungeon: this.dungeon, player: this.player, enemies: this.mobs, chests: this.chests, tileSize: TILE_SIZE,
         torches: covered.filter(o => o.name === "vault-passage-torch" || o.name === "vault-wall-torch")
           .map(o => o as Phaser.GameObjects.Image).map(({ x, y }) => ({ x: x / TILE_SIZE, y: y / TILE_SIZE })),

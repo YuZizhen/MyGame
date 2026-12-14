@@ -110,11 +110,9 @@ try {
   browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
     headless: true,
-    args: ["--disable-gpu"],
+    args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
-  // Keep the original renderer covered independently of the host GPU. See test:3d for WebGL.
-  await context.addInitScript(() => localStorage.setItem("ashen-vault.view", "2d"));
   const page = await context.newPage();
   page.setDefaultTimeout(45_000);
   const saveArtworkPreview = async (name) => {

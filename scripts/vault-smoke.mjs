@@ -21,7 +21,8 @@ try {
       await page.screenshot({ path: join(process.env.ASHEN_ART_PREVIEW_DIR, name + ".png") });
     }
   };
-  await page.goto(base + "?view=3d&qa=chest");
+  await page.addInitScript(() => localStorage.setItem("ashen-vault.view", "2d"));
+  await page.goto(base + "?view=2d&qa=chest");
   await page.waitForSelector(".vault3d");
   assert(
     await page.evaluate(() => {
@@ -68,11 +69,7 @@ try {
   await page.keyboard.up("r");
   assert.equal(await page.locator(".vault3d").count(), 0);
   console.log("Chest search, pickup, extraction and 3D cleanup passed");
-  await page.mouse.click(109, 421);
-  await page.waitForFunction(() => !window.__ASHEN_GAME__.registry.get("ashen-vault.view"));
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.mouse.click(109, 421);
-  await page.waitForFunction(() => window.__ASHEN_GAME__.registry.get("ashen-vault.view"));
+  assert(await page.evaluate(() => !window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName("vault-view-switch")));
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
   await page.keyboard.press("Enter");
@@ -138,16 +135,19 @@ try {
     canvas.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext();
     window.__savedLoadout = s.loadout;
   });
-  await page.waitForFunction(() => !document.querySelector(".vault3d"));
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.isPaused("GameScene"));
+  await page.locator(".vault-retry").click();
+  await page.waitForSelector(".vault3d");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.isActive("GameScene"));
   assert(
     await page.evaluate(() => {
       const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
-      return !s.cameras.main.transparent && s.loadout === window.__savedLoadout && s.runState === "playing";
+      return s.cameras.main.transparent && s.vaultView && s.loadout === window.__savedLoadout && s.runState === "playing";
     }),
-    "WebGL fallback should preserve the current run",
+    "3D retry should preserve the current run",
   );
-  console.log("Hub switch, second deployment, movement, attack, roll and context loss passed");
-  await page.goto(base + "?view=3d&qa=boss");
+  console.log("3D-only hub, second deployment, movement, attack, roll and context loss passed");
+  await page.goto(base + "?qa=boss");
   await page.waitForSelector(".vault3d");
   await page.waitForFunction(() => {
     const cam = window.__ASHEN_GAME__.scene.getScene("GameScene").cameras.main;
