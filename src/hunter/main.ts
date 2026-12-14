@@ -189,7 +189,14 @@ async function start() {
     motion = T.MathUtils.damp(motion, rollTime || !dt ? 0 : Math.min(1, travel / dt / 3.16), 17, dt);
     attackTime = Math.max(0, attackTime - dt);
     const progress = attackTime ? 1 - attackTime / attackLength : 0;
-    hero.pose(elapsed, stride, motion, rollTime ? 1 - rollTime / rollLength : 0, progress, magic);
+    hero.pose(
+      elapsed,
+      stride,
+      motion,
+      rollTime ? 1 - rollTime / rollLength : 0,
+      progress,
+      magic ? "crystal-staff" : "blade",
+    );
     updateSweep(progress);
     tilt = T.MathUtils.damp(tilt, goalTilt, 8, dt);
     distance = T.MathUtils.damp(distance, goalDistance, 8, dt);

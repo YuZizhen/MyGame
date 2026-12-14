@@ -1,5 +1,10 @@
 import * as T from "three";
 import { band, glow, line, mesh, node, orb, weld } from "./model";
+import { pauldron, plate, regalia } from "./Regalia";
+import { rites } from "./Rites";
+import type { MeleeLook, RangedLook } from "../game/WeaponAppearance";
+
+export type Relic = MeleeLook | RangedLook;
 
 const { sin, cos, PI } = Math;
 const bone = (p: T.Object3D, x = 0, y = 0, z = 0) => node(p, new T.Bone(), x, y, z);
@@ -72,8 +77,8 @@ function embroidered(cloth: T.MeshStandardMaterial, patina: T.Texture) {
 }
 
 export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
-  const iron = steel(0x56616e, 0.7, 0.46),
-    shade = steel(0x3b4250),
+  const iron = steel(0x394352, 0.76, 0.39),
+    shade = steel(0x182135, 0.78, 0.33),
     gold = steel(0xb7773d, 0.72, 0.44);
   const edge = steel(0xffda88, 0.65, 0.29),
     leather = steel(0x442823, 0.09, 0.79),
@@ -95,6 +100,7 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
     m.bumpScale = m === cloth ? 0.002 : 0.00084;
   }
   const root = node(scene, new T.Group());
+  const effects = rites(root, halo);
   function contact(w: number, d: number) {
     const m = mesh(
       root,
@@ -213,6 +219,7 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
   mesh(chest, new T.OctahedronGeometry(0.04), light, 0, 0.48, 0.24);
   node(chest, glow(halo, 0xff6508, 0.46), 0, 0.48, 0.27);
 
+  const { ember, core } = regalia(head, chest, hips, shade, gold, halo);
   const limbs = [-1, 1].map((s) => {
     const thigh = bone(hips, 0.146 * s, -0.036, 0),
       shin = bone(thigh, 0, -0.43);
@@ -225,6 +232,8 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
     for (const y of [-0.062, -0.296, -0.349])
       band(shin, gold, y, y > -0.1 ? 0.13 : 0.098, y > -0.1 ? 0.13 : 0.098, 0.019);
     orb(shin, iron, 0, -0.01, 0.043, 0.124, 0.136, 0.112);
+    plate(shin, shade, [0, 0.076, 0.127], [0.02 * s, -0.313, 0.105], 0.095, 0.058);
+    line(shin, gold, 0.009, [0, 0.067, 0.152], [0, -0.048, 0.188], [0.02 * s, -0.31, 0.105]);
     line(shin, gold, 0.011, [-0.106, 0.021, 0.096], [0, 0.052, 0.151], [0.106, 0.021, 0.096]);
     orb(foot, boot, 0, -0.027, 0.061, 0.114, 0.095, 0.203);
     orb(foot, iron, 0, -0.04, 0.168, 0.113, 0.069, 0.124);
@@ -235,6 +244,7 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
       fist = bone(fore, 0, -0.302);
     band(arm, boot, -0.171, 0.116, 0.083, 0.352);
     orb(arm, iron, 0, 0.025, 0, 0.177, 0.157, 0.177);
+    pauldron(arm, s, shade, gold, ember, halo);
     for (let i = 0; i < 3; i++) {
       const y = 0.041 - 0.081 * i,
         r = 0.184 - 0.013 * i;
@@ -274,8 +284,16 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
   band(blade, metal, 0.64, 0.053, 0.09, 0.946, 0.44, 4);
   band(blade, metal, 1.19, 0, 0.053, 0.16, 0.44, 4);
   line(blade, gold, 0.009, [0, 0.177, 0.032], [0, 0.62, 0.042], [0, 1.1, 0.012]);
-  for (const s of [-1, 1])
+  for (const s of [-1, 1]) {
     line(blade, edge, 0.006, [s * 0.09, 0.188, 0], [s * 0.072, 0.62, 0], [s * 0.053, 1.11, 0]);
+    plate(blade, shade, [0, 0.145, 0.033], [s * 0.272, 0.344, 0.021], 0.056);
+    line(blade, ember, 0.009, [0, 0.142, 0.066], [s * 0.128, 0.217, 0.071], [s * 0.27, 0.343, 0.028]);
+    line(blade, core, 0.007, [s * 0.044, 0.216, 0.034], [s * 0.033, 0.66, 0.031], [0, 1.253, 0.006]);
+    for (let i = 0; i < 6; i++)
+      line(blade, ember, 0.006, [0, 0.31 + i * 0.101, 0.047], [s * 0.036, 0.346 + i * 0.101, 0.034]);
+  }
+  node(blade, glow(halo, 0xff4600, 0.55), 0, 0.22, 0.071);
+  const bladeAura = node(blade, glow(halo, 0xff6600, 0.41), 0, 0.8, 0.06);
   band(staff, shade, 0.186, 0.032, 0.026, 1.81);
   for (const y of [-0.715, -0.53, 0.68, 0.87, 0.981]) band(staff, gold, y, 0.048, 0.052, 0.046);
   for (const s of [-1, 1]) {
@@ -284,8 +302,15 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
   }
   const gem = mesh(staff, new T.OctahedronGeometry(0.117), crystal, 0, 1.217);
   gem.scale.y = 2;
+  const orbit = node(staff, new T.Group(), 0, 1.22);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    mesh(orbit, new T.OctahedronGeometry(0.039), crystal, 0.229 * cos(a), 0.229 * sin(a), 0).scale.y = 1.62;
+  }
+  mesh(orbit, new T.TorusGeometry(0.229, 0.007, 5, 36), gold);
+  weld(orbit);
   const flare = node(staff, glow(halo, 0x209eff, 1.25), 0, 1.217);
-  const shine = node(staff, new T.PointLight(0x40dfff, 2, 3), 0, 1.185);
+  const shine = node(grip, new T.PointLight(0x40dfff, 2, 3), 0, 1.185);
   weld(staff);
   weld(blade);
   const tip = bone(grip, 0, 1.26);
@@ -293,7 +318,8 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
   return {
     root,
     tip,
-    pose(t: number, phase: number, run: number, roll: number, attack: number, magic: boolean) {
+    pose(t: number, phase: number, run: number, roll: number, attack: number, look: Relic, reload = 0) {
+      const magic = look === "crystal-staff";
       const fold = sin(PI * roll),
         hit = sin(PI * attack) ** 2,
         gait = run * (1 - fold);
@@ -337,7 +363,8 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
           main ? (magic ? -0.22 : -1.24) * wind + 0.88 * slash : -0.11,
           s * (0.205 + (main ? 0.19 : 0.015) + 0.17 * hit),
         );
-        fore.rotation.x = -(main ? 0.885 : 0.43) - 0.24 * gait - 0.84 * fold + (main ? 0.39 * slash : 0);
+        fore.rotation.x =
+          -(main ? 0.885 : 0.43) - 0.24 * gait - 0.84 * fold + (main ? 0.39 * slash : 0) - 0.45 * reload;
       }
       grip.rotation.set(
         (magic ? 1.61 : 2.34) + (magic ? 1.32 : 0.61) * hit - 0.81 * wind - 0.035 * sin(t * 2),
@@ -346,9 +373,12 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
       );
       blade.visible = !magic;
       staff.visible = magic;
+      orbit.rotation.set(0.4 * sin(t * 3), t * 1.7, t * 1.35);
+      bladeAura.material.opacity = 0.29 + 0.12 * sin(5 * t) + 0.56 * hit;
       flare.scale.setScalar(0.97 + 0.14 * sin(4 * t) + hit);
-      shine.intensity = 1.9 + hit * 5;
+      shine.intensity = magic ? 1.9 + hit * 5 : 0;
       grip.scale.setScalar(1 - fold * 0.81);
+      effects(t, attack, roll, look);
     },
   };
 }
