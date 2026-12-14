@@ -86,13 +86,13 @@ function crescent() {
 export function rites(root: T.Group, halo: T.Texture, inDungeon: boolean) {
   const seal = sealMap();
   const group = node(root, new T.Group());
-  if (inDungeon) group.scale.set(0.82, 0.72, 0.82);
+  if (inDungeon) group.scale.set(0.98, 0.89, 0.98);
   const sigil = new T.MeshBasicMaterial({ ...additive, map: seal });
   const disc = mesh(group, new T.PlaneGeometry(1, 1), sigil, 0, 0.029);
   disc.rotation.x = -Math.PI / 2;
   const blast = new T.MeshBasicMaterial({ ...additive, vertexColors: true });
   const arc = crescent();
-  const slashes = [0, 1].map(() => mesh(group, arc, blast));
+  const slashes = [0, 1, 2].map(() => mesh(group, arc, blast));
   const flash = node(root, new T.PointLight(0xff7022, 0, 4), 0, 1, 0.95);
   const pulse = node(group, glow(halo, 0xff8a12, 2), 0, 0.84, 1);
   const frost = new T.MeshStandardMaterial({
@@ -102,7 +102,7 @@ export function rites(root: T.Group, halo: T.Texture, inDungeon: boolean) {
     metalness: 0.32,
     roughness: 0.16,
   });
-  const shards = node(group, new T.InstancedMesh(new T.OctahedronGeometry(1), frost, 12));
+  const shards = node(group, new T.InstancedMesh(new T.OctahedronGeometry(1), frost, 18));
   const motes = node(
     group,
     new T.InstancedMesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial(additive), 84),
@@ -147,11 +147,11 @@ export function rites(root: T.Group, halo: T.Texture, inDungeon: boolean) {
     sigil.color.set(color);
     sigil.opacity = peak * (radial ? 0.94 : 0.47);
     flash.color.set(color);
-    flash.intensity = peak ** 4 * (shot ? 2 : inDungeon ? 6 : 10);
+    flash.intensity = peak ** 4 * (shot ? 4 : look === "axe" ? 16 : 10);
     pulse.material.color.set(color);
     pulse.material.opacity = shot ? 0 : peak ** 3 * 0.7;
     pulse.position.set(1.29 * sin((phase - 0.5) * 4), 0.89, 1.21 * cos((phase - 0.5) * 4));
-    blast.color.set(ice ? 0x99faff : 0xffc583);
+    blast.color.set(ice ? 0x99faff : look === "blade" ? 0xa6faff : 0xffa041);
     blast.opacity = peak ** 2;
     slashes.forEach((m, i) => {
       m.rotation.set(0.09 + i * 0.13, (phase - 0.5) * 3.8 - i * 0.25, 0.37 - i * 0.47, "YXZ");

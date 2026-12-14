@@ -1,4 +1,5 @@
 import type Phaser from "phaser";
+import { CombatSound } from "./CombatSound";
 import {
   getAudioCue,
   type AudioCue,
@@ -21,6 +22,7 @@ const AUDIO_SETTINGS_KEY = "ashen-vault.audio";
 export class GameAudio {
   private context?: AudioContext;
   private master?: GainNode;
+  private combat?: CombatSound;
   private noiseBuffer?: AudioBuffer;
   private muted = false;
   private volume = 0.42;
@@ -68,6 +70,7 @@ export class GameAudio {
     if (this.context) void this.context.close().catch(() => undefined);
     this.context = undefined;
     this.master = undefined;
+    this.combat = undefined;
     this.noiseBuffer = undefined;
   }
 
@@ -79,6 +82,7 @@ export class GameAudio {
       this.master = this.context.createGain();
       this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.context.destination);
+      this.combat = new CombatSound(this.context, this.master);
     }
     void this.context.resume().then(() => {
       this.removeUnlockListeners();
@@ -166,7 +170,7 @@ export class GameAudio {
     const lastPlayedAt = this.lastPlayedAt.get(eventName) ?? Number.NEGATIVE_INFINITY;
     if (now - lastPlayedAt < audioCue.cooldownMs) return;
     this.lastPlayedAt.set(eventName, now);
-    this.playCue(audioCue);
+    if (!this.combat?.play(eventName)) this.playCue(audioCue);
   }
 
   private removeUnlockListeners(): void {

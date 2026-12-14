@@ -76,6 +76,7 @@ export function showSweep(scene: Phaser.Scene, origin: Point, arc: Arc, look: Me
 }
 
 export function showImpact(scene: Phaser.Scene, origin: Point, direction: number, kind: BurstKind): void {
+  scene.events.emit("vault:impact", origin.x, origin.y, direction, kind);
   const burst = transient(scene, kind, origin);
   const { color, core, count, reach, duration } = BURSTS[kind];
   const radial = kind === "critical" || kind === "boss";
@@ -90,6 +91,14 @@ export function showImpact(scene: Phaser.Scene, origin: Point, direction: number
     const fade = 1 - t;
     burst.clear();
     const flash = fade ** 3;
+    if (radial || heavy || kind === "arc-hit" || kind === "frost-hit") {
+      for (let i = 0; i < 6; i++) {
+        const a = direction + i * Math.PI / 3;
+        const length = reach * (i % 3 ? 0.76 : 1.63) * (1 - t * 0.5);
+        const x = Math.cos(a), y = Math.sin(a);
+        burst.fillStyle(core, 0.89 * flash).fillTriangle(-y * 5, x * 5, x * length, y * length, y * 5, -x * 5);
+      }
+    }
     burst.fillStyle(color, 0.24 * flash).fillCircle(0, 0, reach * 0.51);
     burst.fillStyle(core, 0.91 * flash).fillCircle(0, 0, radial ? 12 : 7);
     if (radial || heavy || kind === "armor") {

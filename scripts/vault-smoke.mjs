@@ -21,7 +21,15 @@ try {
       await page.screenshot({ path: join(process.env.ASHEN_ART_PREVIEW_DIR, name + ".png") });
     }
   };
-  await page.addInitScript(() => localStorage.setItem("ashen-vault.view", "2d"));
+  await page.addInitScript(() => {
+    localStorage.setItem("ashen-vault.view", "2d");
+    window.combatSamples = 0;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.sampleRate === 24000) window.combatSamples++;
+      return start.apply(this, args);
+    };
+  });
   await page.goto(base + "?view=2d&qa=chest");
   await page.waitForSelector(".vault3d");
   assert(
@@ -72,6 +80,20 @@ try {
   assert(await page.evaluate(() => !window.__ASHEN_GAME__.scene.getScene("HubScene").children.getByName("vault-view-switch")));
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
+  assert(await page.evaluate(() => {
+    const before = localStorage.getItem("ashen-vault.profile");
+    const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      return type === "webgl2" ? null : get.call(this, type, ...args);
+    };
+    try {
+      hub.startExploration();
+      return hub.notice.includes("WebGL 2") && localStorage.getItem("ashen-vault.profile") === before;
+    } finally {
+      HTMLCanvasElement.prototype.getContext = get;
+    }
+  }), "Unavailable WebGL 2 should not consume gear");
   await page.keyboard.press("Enter");
   await page.waitForSelector(".vault3d");
   await page.mouse.move(915, 545);
@@ -83,6 +105,7 @@ try {
   await page.keyboard.down("Space");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").attackReadyAt > 0);
   await page.keyboard.up("Space");
+  await page.waitForFunction(() => window.combatSamples > 0);
   const looks = await page.evaluate(async () => {
     const { MARKET_CATALOG } = await import("/src/profile/profileStore.ts");
     const s = window.__ASHEN_GAME__.scene.getScene("GameScene");

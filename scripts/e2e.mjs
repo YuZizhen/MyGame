@@ -49,10 +49,16 @@ async function clickHudLabel(page, label) {
       y: canvasBounds.top + (bounds.centerY / 720) * canvasBounds.height,
     };
   }, label);
+  await waitForInputFrame(page);
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
   await page.waitForTimeout(30);
   await page.mouse.up();
+}
+
+// Phaser queues newly created input zones until the next scene update.
+async function waitForInputFrame(page) {
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 async function findAvailablePort() {
@@ -114,6 +120,13 @@ try {
   });
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, hasTouch: true });
   const page = await context.newPage();
+  const pressKey = async (key) => {
+    if (key.includes("+")) return page.keyboard.press(key);
+    await page.keyboard.down(key);
+    await waitForInputFrame(page);
+    await page.keyboard.up(key);
+  };
+  page.on("framenavigated", frame => console.log("Testing", frame.url()));
   page.setDefaultTimeout(45_000);
   const saveArtworkPreview = async (name) => {
     if (artworkPreviewDirectory) {
@@ -125,6 +138,7 @@ try {
       const bounds = document.querySelector("canvas").getBoundingClientRect();
       return { x: bounds.left + (gameX / 1280) * bounds.width, y: bounds.top + (gameY / 720) * bounds.height };
     }, { gameX: x, gameY: y });
+    await waitForInputFrame(page);
     await page.mouse.click(point.x, point.y);
   };
   const clickFirstChestItem = async () => {
@@ -137,7 +151,13 @@ try {
     await clickGamePoint(point.x, point.y);
   };
   const runtimeErrors = [];
-  page.on("pageerror", (error) => runtimeErrors.push(error.message));
+  page.on("pageerror", (error) => {
+    runtimeErrors.push(error.message);
+    console.error(error);
+  });
+  page.on("console", (message) => {
+    if (message.text().includes("3D 地牢渲染中断")) console.error(message.text());
+  });
 
   await page.goto(`${BASE_URL}/?seed=20261119`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HubScene"));
@@ -151,7 +171,7 @@ try {
   assert(await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("HubScene").children.list
     .some((object) => object.texture?.key === "vault-entrance-art")), "Generated entrance artwork is missing");
   await saveArtworkPreview("ashen-entrance.png");
-  await page.keyboard.press("Digit3");
+  await pressKey("Digit3");
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     const labels = hub.objects.filter((object) => typeof object.text === "string").map((object) => object.text);
@@ -165,7 +185,7 @@ try {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     return hub.profile.credits === 1_905 && hub.profile.warehouse.some((item) => item.definitionId === "service_pistol");
   });
-  await page.keyboard.press("Digit2");
+  await pressKey("Digit2");
   await page.waitForFunction(() => {
     const hub = window.__ASHEN_GAME__.scene.getScene("HubScene");
     const labels = hub.objects.filter((object) => typeof object.text === "string").map((object) => object.text);
@@ -173,7 +193,7 @@ try {
   });
   await clickGamePoint(1_085, 594);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.preparedItemIds.length === 1);
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "home");
   await page.evaluate(() => {
     const key = "ashen-vault.profile";
@@ -189,7 +209,7 @@ try {
     });
     localStorage.setItem(key, JSON.stringify(profile));
   });
-  await page.keyboard.press("Enter");
+  await pressKey("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
   await clickGamePoint(578, 188);
   await clickGamePoint(948, 201);
@@ -251,9 +271,9 @@ try {
     }, { kind, id, expectedCapacity });
     await saveArtworkPreview(`ashen-container-${kind}.png`);
   }
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("HubScene").preparationContainer);
-  await page.keyboard.press("Enter");
+  await pressKey("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("GameScene"));
   assert(await page.evaluate(() => {
     const { rig, backpack, rangedWeapon } = window.__ASHEN_GAME__.scene.getScene("GameScene").loadout;
@@ -271,19 +291,11 @@ try {
   assert(await page.evaluate(() => {
     const game = window.__ASHEN_GAME__;
     const scene = game.scene.getScene("GameScene");
-    const layer = scene.children.list.find((object) => object.type === "TilemapLayer");
-    const heroVisual = scene.children.getByName("player-artwork");
-    return game.textures.exists("vault-actor-art") && game.textures.exists("vault-gatekeeper-art")
-      && layer?.tileset[0]?.name === "vault-art-tiles" && scene.player.width === 82
-      && scene.player.height === 72 && scene.player.body.radius === 18
-      && heroVisual?.width === 164 && heroVisual.displayWidth === scene.player.displayWidth
-      && scene.children.getByName("vault-corridor-floor")?.commandBuffer.length > 0
-      && scene.children.getByName("vault-passage-torch")?.texture.key === "vault-torch-base"
-      && scene.children.getByName("vault-torch-fire")?.texture.key === "vault-torch-flame"
-      && scene.children.getByName("vault-cavern-column")?.displayHeight > 320
-      && scene.children.getByName("vault-fallen-rocks")?.texture.key === "vault-fallen-boulders"
-      && [2, 3, 4].every((tile) => scene.children.getByName(`vault-terrain:${tile}`))
-      && scene.children.getByName("vault-arena-seal");
+    const world = document.querySelector("canvas.vault3d");
+    return Boolean(scene.vaultView && world?.getContext("webgl2") && scene.cameras.main.transparent
+      && scene.player.width === 82 && scene.player.height === 72 && scene.player.body.radius === 18
+      && [2,3,4].every(tile => scene.dungeon.tiles.includes(tile))
+      && !scene.children.list.some(o => o.type === "TilemapLayer"));
   }), "Generated gameplay artwork failed to load or altered the hunter's collision frame");
   await saveArtworkPreview("ashen-dungeon.png");
   const watchHunterSteps = await page.evaluate(() => {
@@ -378,7 +390,7 @@ try {
       .some((object) => typeof object.text === "string" && object.text.startsWith("WASD 移动"))),
     "The persistent bottom control guide still blocks the combat view",
   );
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => window.__ASHEN_GAME__?.registry?.get("pauseMenuOpen") === true);
   const pausedState = await page.evaluate(() => {
     const game = window.__ASHEN_GAME__;
@@ -394,15 +406,16 @@ try {
   assert(pausedState.physicsPaused && pausedState.clockPaused, "Esc menu did not pause physics and scene time");
   assert(pausedState.labels.includes("[2] 设置") && pausedState.labels.includes("[3] 游戏介绍"), "Pause menu is missing required sections");
   const volumeBefore = await page.evaluate(() => window.__ASHEN_GAME__.registry.get("audioVolume"));
-  await page.keyboard.press("Digit2");
+  await pressKey("Digit2");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HudScene").pauseState.section === "settings");
-  await page.keyboard.press("ArrowRight");
+  await pressKey("ArrowRight");
   await page.waitForFunction((before) => window.__ASHEN_GAME__.registry.get("audioVolume") > before, volumeBefore);
-  await page.keyboard.press("Digit3");
+  await pressKey("Digit3");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HudScene").pauseState.section === "guide");
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HudScene").pauseState.section === "main");
-  await page.keyboard.press("Escape");
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  await pressKey("Escape");
   await page.waitForFunction(() => window.__ASHEN_GAME__.registry.get("pauseMenuOpen") === false);
   await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -415,7 +428,7 @@ try {
     }];
     scene.emitHudState();
   });
-  await page.keyboard.press("Digit3");
+  await pressKey("Digit3");
   assert(
     await page.evaluate(() => {
       const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -423,7 +436,7 @@ try {
     }),
     "Medicine quick slot consumed or healed instead of only selecting the item",
   );
-  await page.keyboard.press("Digit4");
+  await pressKey("Digit4");
   assert(
     await page.evaluate(() => {
       const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -431,7 +444,7 @@ try {
     }),
     "The unopened special-potion slot changed or consumed the selected medkit",
   );
-  await page.keyboard.press("q");
+  await pressKey("q");
   assert(
     await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("GameScene").hp === 50),
     "Timed medicine healed immediately instead of waiting for its use duration",
@@ -456,7 +469,7 @@ try {
     }];
     scene.emitHudState();
   });
-  await page.keyboard.press("Digit2");
+  await pressKey("Digit2");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").selectedWeaponSlot === 2);
   await heldWeaponTexture("vault-item-pistol");
   await saveArtworkPreview("ashen-hunter-pistol.png");
@@ -545,10 +558,11 @@ try {
     };
     game.events.on("audio:event", recordShot);
   });
-  await page.keyboard.press("Space");
+  await page.keyboard.down("Space");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.rangedWeapon.weaponStats.loadedAmmo === 11);
+  await page.keyboard.up("Space");
   assert(await page.evaluate(() => window.__qaShotEffect), "Firing did not create a tracer and muzzle effect");
-  await page.keyboard.press("Digit1");
+  await pressKey("Digit1");
   await heldWeaponTexture("vault-item-blade");
   assert(
     await page.evaluate(() => {
@@ -561,8 +575,9 @@ try {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return scene.time.now >= scene.attackReadyAt;
   });
-  await page.keyboard.press("Space");
+  await page.keyboard.down("Space");
   await page.waitForFunction(() => Boolean(window.__ASHEN_GAME__.scene.getScene("GameScene").children.getByName("combat-fx:sweep")));
+  await page.keyboard.up("Space");
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return scene.selectedWeaponSlot === 1 && scene.loadout.rangedWeapon.weaponStats.loadedAmmo === 11;
@@ -574,7 +589,7 @@ try {
   });
   assert(touchAllowed, "Phaser prevented the browser touch gesture needed for pinch zoom");
 
-  await page.keyboard.press("Tab");
+  await pressKey("Tab");
   assert(
     await page.evaluate(() => document.activeElement?.id === "game-shell"),
     "The first Tab press did not focus the game shell",
@@ -598,7 +613,7 @@ try {
     return hud.lootObjects.some((object) => object.name === "vault-item-backpack" && object.displayWidth > 100)
       && hud.lootObjects.some((object) => object.name === "vault-item-rig");
   }), "The loadout did not show the backpack preview and rig icon");
-  await page.keyboard.press("Shift+Tab");
+  await pressKey("Shift+Tab");
   assert(
     await page.evaluate(() => document.activeElement?.id !== "game-shell"),
     "Shift+Tab could not leave the focused game shell",
@@ -618,7 +633,7 @@ try {
   assert(await page.evaluate(() => !window.__ASHEN_GAME__.scene.getScene("HudScene").extractionObjects
     .some((object) => object.text?.includes("650 币"))), "The extraction screen displayed the backpack price");
   await saveArtworkPreview("ashen-paid-backpack-loss.png");
-  await page.keyboard.press("1");
+  await pressKey("1");
   await page.waitForFunction(() => {
     const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
@@ -627,11 +642,11 @@ try {
       && profile.containerChoice.rig === "rig_patrol" && profile.ownedRigIds.includes("rig_patrol") && profile.credits === 1021;
   });
 
-  await page.keyboard.press("r");
+  await pressKey("r");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.isActive("HubScene"));
-  await page.keyboard.press("Enter");
+  await pressKey("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
-  await page.keyboard.press("Enter");
+  await pressKey("Enter");
   await page.waitForFunction(() => {
     const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return run.scene.isActive() && run.loadout?.rig.definitionId === "rig_patrol" && !run.loadout.backpack;
@@ -652,11 +667,11 @@ try {
     const profile = JSON.parse(localStorage.getItem(key));
     localStorage.setItem(key, JSON.stringify({ ...profile, credits: 0 }));
   });
-  await page.keyboard.press("r");
+  await pressKey("r");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.isActive("HubScene"));
-  await page.keyboard.press("Enter");
+  await pressKey("Enter");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
-  await page.keyboard.press("Enter");
+  await pressKey("Enter");
   await page.waitForFunction(() => {
     const game = window.__ASHEN_GAME__;
     const run = game.scene.getScene("GameScene");
@@ -673,7 +688,7 @@ try {
     run.openChestPanel(chest);
     return salvage.instanceId;
   });
-  await page.keyboard.press("1");
+  await pressKey("1");
   await page.waitForFunction((id) => window.__ASHEN_GAME__.scene.getScene("GameScene").loadout.rig.pockets
     .some((pocket) => pocket.placements.some(({ item }) => item.id === id)), salvageId);
   await page.evaluate(() => {
@@ -685,7 +700,7 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HudScene").extractionObjects
     .some((object) => object.text === "[1] 提前撤离"));
   await page.keyboard.up("e");
-  await page.keyboard.press("1");
+  await pressKey("1");
   await page.waitForFunction((id) => {
     const profile = JSON.parse(localStorage.getItem("ashen-vault.profile"));
     return profile.warehouse.some((item) => item.id === id) && profile.credits === 0
@@ -794,7 +809,7 @@ try {
   }, searchedChestLootBefore);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HudScene").lootObjects
     .some((object) => object.text?.startsWith("腐化 +30 · 拾取后")));
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await saveArtworkPreview("ashen-chest-revealed.png");
   const returnedItemId = await page.evaluate((lootId) => {
     const game = window.__ASHEN_GAME__;
@@ -825,6 +840,7 @@ try {
     game.events.emit("loot:take", { chestId: chest.id, itemId: item.id });
   }, returnedItemId);
   const rightClickReturn = await returnPoint();
+  await waitForInputFrame(page);
   await page.mouse.click(rightClickReturn.x, rightClickReturn.y, { button: "right" });
   await page.waitForFunction((itemId) => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -858,7 +874,7 @@ try {
     const chest = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
     return chest?.loot.length === 0 && chest.glow.alpha === 0 && chest.seamGlow.alpha === 0 && !chest.marker.visible;
   });
-  await page.keyboard.press("e");
+  await pressKey("e");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === false);
 
   await page.goto(`${BASE_URL}/?qa=loot`);
@@ -901,7 +917,7 @@ try {
     detailLayout.panelLeft >= detailLayout.anchorRight || detailLayout.panelRight <= detailLayout.anchorRight - 276,
     "Item detail panel is not positioned beside the selected item",
   );
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => {
     const game = window.__ASHEN_GAME__;
     return game.registry.get("itemDetailOpen") === false
@@ -979,6 +995,7 @@ try {
   });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   try {
+    await waitForInputFrame(page);
     await page.mouse.click(closePoint.x, closePoint.y);
     await page.waitForFunction(
       () => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === false,
@@ -1015,7 +1032,7 @@ try {
     () => window.__ASHEN_GAME__.scene.getScene("GameScene").lootItemSearch?.itemId,
   );
   assert(cancelledSearchItemId, "Opening a chest did not automatically start searching its first unknown item");
-  await page.keyboard.press("Tab");
+  await pressKey("Tab");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === false);
   await new Promise((resolve) => setTimeout(resolve, 1_800));
   assert(
@@ -1029,7 +1046,7 @@ try {
   await page.goto(`${BASE_URL}/?qa=loot`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.getScene("GameScene")?.lootPanelOpen === true);
   await page.evaluate(() => document.querySelector("#game-shell")?.blur());
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen === false);
 
   await page.goto(`${BASE_URL}/?qa=loot`);
@@ -1044,7 +1061,7 @@ try {
     return itemId;
   });
   await page.waitForFunction(() => window.__ASHEN_GAME__.loop.running === false);
-  await page.keyboard.press("x");
+  await pressKey("x");
   await page.waitForFunction(() => window.__ASHEN_GAME__.loop.running === true);
   await page.waitForFunction(
     (itemId) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.revealedItemIds.has(itemId),
@@ -1100,7 +1117,7 @@ try {
     const { loot } = window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest;
     return loot.length >= 5 && loot.every((item) => item.rarity !== "red");
   }), "The Warden vault could not offer a valid reward without red cargo");
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
   await page.evaluate(() => window.__ASHEN_GAME__.scene.getScene("GameScene").openExtractionPanel());
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").extractionPanelOpen === true);
@@ -1151,7 +1168,7 @@ try {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return { count: scene.activeLootChest.loot.length, itemId: scene.activeLootChest.loot[0].id };
   });
-  await page.keyboard.press("1");
+  await pressKey("1");
   await page.waitForFunction(
     (expected) => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.loot.length === expected,
     lootBefore.count - 1,
@@ -1214,6 +1231,7 @@ try {
       originalSize,
     };
   });
+  await waitForInputFrame(page);
   await page.mouse.move(dragSetup.startX, dragSetup.startY);
   await page.mouse.down();
   await page.mouse.move(dragSetup.gap.x, dragSetup.gap.y, { steps: 8 });
@@ -1292,6 +1310,7 @@ try {
       itemId: placement.item.id,
     };
   });
+  await waitForInputFrame(page);
   await page.mouse.click(discardPoint.x, discardPoint.y);
   await page.waitForFunction(() => {
     const texts = window.__ASHEN_GAME__.scene.getScene("HudScene").lootObjects
@@ -1351,7 +1370,7 @@ try {
 
   await page.goto(`${BASE_URL}/?qa=extract`);
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.getScene("GameScene")?.extractionPanelOpen === true);
-  await page.keyboard.press("1");
+  await pressKey("1");
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.getScene("GameScene")?.runState === "won");
   const fullExtractionResult = await page.evaluate(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
@@ -1375,7 +1394,7 @@ try {
   assert(dropPackResult.backpackDropped, "Early extraction point did not drop the backpack");
   assert(dropPackResult.extractionMode === "drop_pack", "Early extraction point persisted the wrong mode");
   assert(dropPackResult.bossAlive, "Early drop-pack extraction incorrectly required defeating the Boss");
-  await page.keyboard.press("r");
+  await pressKey("r");
   await page.waitForFunction(() => window.__ASHEN_GAME__?.scene?.isActive("HubScene"));
   assert(
     await page.evaluate(() => !window.__ASHEN_GAME__.scene.isActive("HudScene")),
@@ -1391,7 +1410,7 @@ try {
     }];
     localStorage.setItem("ashen-vault.profile", JSON.stringify(profile));
   });
-  await page.keyboard.press("Digit2");
+  await pressKey("Digit2");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.warehouse[0]?.id === "qa-armor");
   await clickGamePoint(1088, 504);
   await page.waitForFunction(() => {
@@ -1402,7 +1421,7 @@ try {
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").confirmingSaleId === "qa-armor");
   await clickGamePoint(1088, 645);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").profile.warehouse.length === 0);
-  await page.keyboard.press("Digit3");
+  await pressKey("Digit3");
   await clickGamePoint(560, 135);
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").selectedSku === "scout_armor");
   await clickGamePoint(823, 135);
@@ -1443,7 +1462,7 @@ try {
       },
     }];
   });
-  await page.keyboard.press("KeyH");
+  await pressKey("KeyH");
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return scene.repairAction && scene.loadout.armor.armorStats.currentDurability === 0;
@@ -1551,10 +1570,10 @@ try {
     return scene.mapState.chests.some((marker) => marker.id === chestId && marker.opened)
       && scene.activeLootChest?.revealedItemIds.size > 0;
   }, patrolSetup.chestId, { timeout: 5_000 });
-  await page.keyboard.press("Digit1");
+  await pressKey("Digit1");
   await page.waitForFunction((count) =>
     window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === count - 1, drop.commonCount);
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
 
   await page.goto(`${BASE_URL}/?qa=chest`);
@@ -1657,10 +1676,10 @@ try {
   assert(hiddenRoll.points === 100 && hiddenRoll.items.length >= 3 && hiddenRoll.items.length <= 6,
     "The hidden chest did not roll in its range with current corruption");
   await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.revealedItemIds.size > 0);
-  await page.keyboard.press("1");
+  await pressKey("1");
   await page.waitForFunction((count) =>
     window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest?.loot.length === count - 1, hiddenRoll.items.length);
-  await page.keyboard.press("Escape");
+  await pressKey("Escape");
   await page.waitForFunction(() => {
     const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
     return !run.lootPanelOpen && !run.searchRequiresRelease;
@@ -1733,7 +1752,7 @@ try {
       const [ammo, weapon] = loot;
       return ammo.ammoType && (!weapon || (weapon.weaponStats && (!weapon.weaponStats.ammoType || weapon.weaponStats.ammoType === ammo.ammoType)));
     }, type), `Wrong starting contents or inventory art for ${title}`);
-    await page.keyboard.press("Escape");
+    await pressKey("Escape");
     await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
   }
 
@@ -1810,7 +1829,7 @@ try {
   });
   assert(wallCombat.blocked && wallCombat.tracerStopped && wallCombat.meleeHit && wallCombat.rangedHit && wallCombat.axeHit,
     `Wall and doorway combat regression: ${JSON.stringify(wallCombat)}`);
-  await page.keyboard.press("Tab");
+  await pressKey("Tab");
   await page.waitForFunction(({ targetX, homeY }) => {
     const run = window.__ASHEN_GAME__.scene.getScene("GameScene");
     const mob = run.mobs.find((candidate) => candidate.patrol?.home.x === targetX && candidate.patrol?.home.y === homeY);

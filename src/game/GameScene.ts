@@ -9,10 +9,9 @@ import { AXE_STUMBLE_MS, AXE_STUMBLE_RECOVERY_MS, enemyHitPose, stumbleSpeed, ty
 import { corruptionEffects, itemCorruption } from "./Corruption";
 import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
-import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES, VAULT_ART } from "./VaultArtwork";
-import { dressVaultWalls, markVaultPassages } from "./VaultScenery";
+import { attachActorArtwork, prepareVaultArtwork, VAULT_ART } from "./VaultArtwork";
+import { vaultTorches } from "./VaultScenery";
 import { contactShadow, lightVault, VaultFog } from "./VaultLighting";
-import { drawVaultTerrain, type CaveColumn } from "./VaultTerrainArtwork";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
   ASSAULT_RIG,
@@ -207,7 +206,6 @@ interface LoadoutDropPayload extends LoadoutItemPayload {
 export class GameScene extends Phaser.Scene {
   private vaultView?: VaultRenderer;
   private dungeon!: DungeonData;
-  private caveColumns: CaveColumn[] = [];
   private worldWidth = 0;
   private worldHeight = 0;
   private wallGroup!: Phaser.Physics.Arcade.StaticGroup;
@@ -218,7 +216,6 @@ export class GameScene extends Phaser.Scene {
   private corruptionAura!: Phaser.GameObjects.Image;
   private corruptionIntensity = 0;
   private hunterArtwork?: ReturnType<typeof attachHunterMovement>;
-  private playerLantern!: Phaser.GameObjects.Image;
   private controls!: ControlKeys;
   private mobs: MobState[] = [];
   private chests: ChestState[] = [];
@@ -307,7 +304,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor("#080b0f");
     this.cameras.main.roundPixels = false;
 
-    this.drawDungeon();
+    lightVault(this);
     this.createWalls();
     this.createPlayer();
     const covered = this.children.list.filter(o => o !== this.corruptionAura && o.name !== "vault-embers");
@@ -405,8 +402,7 @@ export class GameScene extends Phaser.Scene {
       if (!(image instanceof HTMLImageElement)) throw new Error("缺少 3D 地牢材质");
       mountVault(this, {
         image, dungeon: this.dungeon, player: this.player, enemies: this.mobs, chests: this.chests, tileSize: TILE_SIZE,
-        torches: covered.filter(o => o.name === "vault-passage-torch" || o.name === "vault-wall-torch")
-          .map(o => o as Phaser.GameObjects.Image).map(({ x, y }) => ({ x: x / TILE_SIZE, y: y / TILE_SIZE })),
+        torches: vaultTorches(this.dungeon, TILE_SIZE),
       }, covered, view => {
         const now = this.time.now;
         const roll = now < this.rollingUntil ? 1 - (this.rollingUntil - now) / 380 : 0;
@@ -469,14 +465,8 @@ export class GameScene extends Phaser.Scene {
 
   update(time: number, delta: number): void {
     this.fog.follow(this.player.x / TILE_SIZE, this.player.y / TILE_SIZE, this.visionRadius);
-    this.playerLantern.setPosition(this.player.x, this.player.y + 8);
     this.corruptionAura.setPosition(this.player.x, this.player.y + 10);
     if (!this.pauseMenuOpen) {
-      for (const { crown, halfWidth, height } of this.caveColumns) {
-        const behind = this.player.y < crown.y && this.player.y > crown.y - height
-          && Math.abs(this.player.x - crown.x) < halfWidth * 0.8;
-        crown.alpha = Phaser.Math.Linear(crown.alpha, behind ? 0.18 : 1, Math.min(delta / 110, 1));
-      }
       const alpha = Phaser.Math.Linear(this.corruptionAura.alpha, this.corruptionIntensity, Math.min(delta / 130, 1));
       this.corruptionAura.setAlpha(alpha).setVisible(alpha > 0.005)
         .setScale(0.61 + alpha * 0.21 + Math.sin(time * 0.0027) * 0.017, 0.39 + alpha * 0.14);
@@ -754,43 +744,6 @@ export class GameScene extends Phaser.Scene {
     prepareVaultArtwork(this);
   }
 
-  private drawDungeon(): void {
-    let graphics = this.add.graphics().setDepth(-1000);
-    graphics.fillStyle(0x100705).fillRect(0, 0, this.worldWidth, this.worldHeight);
-    const hasMaterialArt = drawMaterialLayer(this, this.dungeon, TILE_SIZE);
-
-    if (!hasMaterialArt) {
-      graphics.fillStyle(0x282e32);
-      this.dungeon.tiles.forEach((tile, index) => {
-        if (tile) graphics.fillRect(index % this.dungeon.width * TILE_SIZE,
-          Math.floor(index / this.dungeon.width) * TILE_SIZE, TILE_SIZE, TILE_SIZE);
-      });
-    }
-    lightVault(this, this.dungeon, TILE_SIZE);
-    graphics = this.add.graphics().setDepth(-970);
-
-    this.caveColumns = drawVaultTerrain(this, this.dungeon.terrain, TILE_SIZE);
-    const passageTorches = markVaultPassages(this, this.dungeon, TILE_SIZE);
-    dressVaultWalls(this, this.dungeon, TILE_SIZE, passageTorches, this.caveColumns);
-
-    for (const room of this.dungeon.rooms) {
-      if (!room.isBoss) continue;
-      const centerX = (room.centerX + 0.5) * TILE_SIZE;
-      const centerY = (room.centerY + 0.5) * TILE_SIZE;
-      if (this.textures.exists(SCENERY_TEXTURES.seal)) {
-        this.add.image(centerX, centerY, SCENERY_TEXTURES.seal)
-          .setDisplaySize(560, 560).setAlpha(0.83).setDepth(-965).setName("vault-arena-seal");
-        continue;
-      }
-      graphics.lineStyle(12, 0x334047, 0.8).strokeCircle(centerX, centerY, 360);
-      graphics.lineStyle(4, 0x36b7a2, 0.42).strokeCircle(centerX, centerY, 250);
-      for (let index = 0; index < 8; index += 1) {
-        const angle = (index / 8) * Math.PI * 2;
-        graphics.fillStyle(0x36b7a2, 0.45);
-        graphics.fillCircle(centerX + Math.cos(angle) * 300, centerY + Math.sin(angle) * 300, 10);
-      }
-    }
-  }
 
   private createWalls(): void {
     this.wallGroup = this.physics.add.staticGroup();
@@ -818,8 +771,6 @@ export class GameScene extends Phaser.Scene {
     this.playerShadow = contactShadow(this, startX, startY + 18, 104, 64);
     this.corruptionIntensity = 0;
     this.corruptionAura = createCorruptionAura(this).setPosition(startX, startY).setDepth(4).setAlpha(0);
-    this.playerLantern = this.add.image(startX, startY + 8, "soft_glow")
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(-890).setScale(2.28, 1.9).setAlpha(0.39);
     this.player = this.physics.add.sprite(startX, startY, "player").setDepth(6);
     this.player.setCircle(18, 23, 18).setCollideWorldBounds(true);
     this.hunterArtwork = attachHunterMovement(this, this.player, this.playerShadow, () => {
@@ -2597,6 +2548,7 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(windup, () => {
       if (!this.bossEncounterActive || mob.dead) return;
       this.vaultView?.guardian.fire(this.time.now);
+      this.game.events.emit("audio:event", "boss.sweep");
       showSweep(this, mob.sprite, { radius: 190, facing, spread: 1.35 }, "boss");
       const distance = Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       const playerAngle = Phaser.Math.Angle.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
@@ -2628,6 +2580,7 @@ export class GameScene extends Phaser.Scene {
       this.bossChargeHit = false;
       this.bossChargingUntil = this.time.now + 680;
       this.vaultView?.guardian.fire(this.time.now);
+      this.game.events.emit("audio:event", "boss.charge");
       showImpact(this, mob.sprite, angle, "boss");
     });
   }
@@ -2654,6 +2607,7 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(windup, () => {
       if (!this.bossEncounterActive || mob.dead) return;
       this.vaultView?.guardian.fire(this.time.now);
+      this.game.events.emit("audio:event", "boss.pulse");
       showBossShockwave(this, mob.sprite, 365);
       const distance = Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       if (distance <= 365) this.damagePlayer(14, mob.sprite.x, mob.sprite.y);

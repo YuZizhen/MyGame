@@ -31,6 +31,7 @@ export function mountVault(
   camera.setBackgroundColor("rgba(0,0,0,0)");
 
   function release() {
+    if (view) scene.events.off("vault:impact", view.impact);
     camera.off(Phaser.Cameras.Scene2D.Events.PRE_RENDER, render);
     bind();
     view?.dispose();
@@ -67,6 +68,7 @@ export function mountVault(
       frame(view);
       parent.appendChild(canvas);
       bind(view);
+      scene.events.on("vault:impact", view.impact);
       camera.on(Phaser.Cameras.Scene2D.Events.PRE_RENDER, render);
       if (retry.isConnected) {
         retry.remove();

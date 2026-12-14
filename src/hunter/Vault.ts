@@ -1,4 +1,5 @@
 import * as T from "three";
+import { impactPool } from "./Impact";
 import type Phaser from "phaser";
 import type { ChestType, DungeonData } from "../game/types";
 import { CHEST_DETAILS } from "../game/ChestCatalog";
@@ -114,6 +115,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
     const hurt = node(hero.root, glow(halo, 0xff3615, 2.42), 0, 1.17);
     const { tileSize: unit, player } = data;
     const guardian = guardianRites(scene, unit, halo);
+    const impacts = impactPool(scene, halo, unit);
     const molds = new Map<Enemy["kind"], ReturnType<typeof creature>>();
     const enemies = data.enemies.map((e) => {
       let spawn = molds.get(e.kind);
@@ -136,6 +138,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
     return {
       dispose,
       guardian,
+      impact: impacts.burst,
       swing(time: number, look: Relic, interval: number) {
         strike = { start: time, duration: Math.min(interval, look === "axe" ? 620 : 460), look };
       },
@@ -152,6 +155,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
         const dt = paused ? 0 : Math.min(0.09, Math.max(0, time - previous) / 1000);
         previous = time;
         elapsed += dt;
+        impacts.update(dt);
         const w = cam.width / cam.zoom / unit,
           h = cam.height / cam.zoom / unit;
         // Use Phaser's final camera transform, including follow lag, zoom and shake.
