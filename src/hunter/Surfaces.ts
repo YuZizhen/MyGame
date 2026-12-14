@@ -63,9 +63,9 @@ export function patinaMap() {
   return map;
 }
 
-export function fireSheet() {
+export function fireSheet(brightness = 1) {
   const material = new T.ShaderMaterial({
-    uniforms: { clock: { value: 0 } },
+    uniforms: { clock: { value: 0 }, brightness: { value: brightness } },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
@@ -81,12 +81,13 @@ export function fireSheet() {
     fragmentShader: `
       varying vec2 vUv;
       uniform float clock;
+      uniform float brightness;
       void main(){
         float y=vUv.y,t=clock*5.;
         float x=vUv.x-.5+(.03+.05*y)*sin(y*8.-t)+.035*sin(y*18.-t*1.7);
         float w=abs(x)+y*.33+.047*sin(x*35.+t-y*6.)+.022*sin(x*54.-t*2.);
         float a=(1.-smoothstep(.18,.41,w))*smoothstep(.0,.12,y)*(1.-smoothstep(.68,.99,y));
-        gl_FragColor=vec4(mix(vec3(1.,.13,.03),vec3(1.,.94,.48),1.-smoothstep(.06,.31,w)),a);
+        gl_FragColor=vec4(mix(vec3(1.,.13,.03),vec3(1.,.94,.48),1.-smoothstep(.06,.31,w)),a*brightness);
       }`,
   });
   return material;

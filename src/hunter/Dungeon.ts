@@ -62,7 +62,7 @@ export function dungeonStage(
   );
   sea.rotation.x = -Math.PI / 2;
   sea.castShadow = false;
-  const flame = fireSheet();
+  const flame = fireSheet(0.65);
   const chunks = new Map<number, T.Group>();
   function chunk(x: number, y: number) {
     const id = Math.floor(y / 8) * width + Math.floor(x / 8);
@@ -139,9 +139,10 @@ export function dungeonStage(
       band(lamp, brass, h, h > 1 ? 0.29 : 0.15, h > 1 ? 0.28 : 0.15, 0.056, 1, 8);
     band(lamp, iron, 1.17, 0.29, 0.1, 0.22, 1, 8);
     mesh(lamp, new T.PlaneGeometry(0.85, 1.23), flame, 0, 2.02, 0.047);
-    node(lamp, glow(halo, 0xff660a, 2.17), 0, 1.83, 0.16);
-    const light = node(lamp, glow(halo, 0xff7317, 4.2), 0, 0.14, 0);
-    light.material.opacity = 0.46;
+    const aura = node(lamp, glow(halo, 0xff660a, 1.8), 0, 1.83, 0.16);
+    aura.material.opacity = 0.46;
+    const light = node(lamp, glow(halo, 0xff7317, 3.4), 0, 0.14, 0);
+    light.material.opacity = 0.24;
     weld(lamp);
   }
   const seal = sealMap();
@@ -193,8 +194,9 @@ export function dungeonStage(
     nearest.sort((a, b) => dist(a) - dist(b));
     lamps.forEach((l, i) => {
       const p = nearest[i];
-      if (p) l.position.set(p.x, 1.66, worldZ(p.y));
-      l.intensity = p ? 18 + 2.21 * Math.sin(8 * t + i) : 0;
+      // Keep the light below the brass lip so its top doesn't blow out to white.
+      if (p) l.position.set(p.x, 0.94, worldZ(p.y));
+      l.intensity = p ? 10 + 1.2 * Math.sin(8 * t + i) : 0;
     });
   };
   return { update, basalt };

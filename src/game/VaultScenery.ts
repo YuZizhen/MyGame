@@ -92,16 +92,16 @@ function addTorch(scene: Phaser.Scene, x: number, y: number, height: number, nam
   const fireY = y - height + 4;
   scene.add.image(x, y, SCENERY_TEXTURES.torchBase).setOrigin(0.5, 1).setScale(scale).setDepth(y).setName(name);
   const glow = scene.add.image(x, fireY - 12, "soft_glow")
-    .setScale(1.36).setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.85);
-  scene.add.image(x, fireY + 18, "soft_glow").setScale(3.5, 3.1).setAlpha(0.39)
+    .setScale(1.12).setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.46);
+  scene.add.image(x, fireY + 18, "soft_glow").setScale(2.85, 2.5).setAlpha(0.21)
     .setDepth(-950).setBlendMode(Phaser.BlendModes.ADD);
   const pool = scene.add.image(x, y + 12, "soft_glow")
-    .setScale(2.5, 1.45).setDepth(-958).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.38);
+    .setScale(2.1, 1.2).setDepth(-958).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.22);
   const flame = scene.add.image(x, fireY, SCENERY_TEXTURES.torchFlame)
-    .setOrigin(0.5, 1).setScale(scale).setDepth(y + 2).setName("vault-torch-fire");
+    .setOrigin(0.5, 1).setScale(scale).setAlpha(0.78).setDepth(y + 2).setName("vault-torch-fire");
   const phase = Math.floor(x * 7 + y * 11) % 251;
   scene.tweens.add({
-    targets: [glow, pool], alpha: "-=0.12", delay: phase, duration: 170 + phase, yoyo: true, repeat: -1,
+    targets: [glow, pool], alpha: "-=0.06", delay: phase, duration: 170 + phase, yoyo: true, repeat: -1,
   });
   scene.tweens.add({
     targets: flame, scaleY: scale * 1.12, rotation: 0.06, delay: phase, duration: 115 + phase * 0.4,
