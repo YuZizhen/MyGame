@@ -5,7 +5,7 @@ import { createCorruptionVignette } from "./CorruptionArtwork";
 import { CHEST_GRID_SIZE } from "./ChestGrid";
 import { chestArtworkKey } from "./ChestArtwork";
 import { CHEST_DETAILS } from "./ChestCatalog";
-import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
+import { addInventoryIcon, inventoryIcon, weaponArtworkKey } from "./InventoryArtwork";
 import { repairArmor } from "../domain/armor";
 import {
   containerCapacity,
@@ -97,6 +97,7 @@ export class HudScene extends Phaser.Scene {
   private hudState: HudState = { ...DEFAULT_HUD };
   private statusGraphics!: Phaser.GameObjects.Graphics;
   private quickbarGraphics!: Phaser.GameObjects.Graphics;
+  private quickIcons: (Phaser.GameObjects.Image | undefined)[] = [];
   private minimapGraphics!: Phaser.GameObjects.Graphics;
   private objectiveText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
@@ -144,41 +145,43 @@ export class HudScene extends Phaser.Scene {
     this.corruptionVignette = createCorruptionVignette(this).setDisplaySize(this.scale.width, this.scale.height);
     this.statusGraphics = this.add.graphics();
     this.quickbarGraphics = this.add.graphics().setDepth(20);
+    this.quickIcons = [];
     this.minimapGraphics = this.add.graphics();
     this.lootGraphics = this.add.graphics().setDepth(100);
     this.extractionGraphics = this.add.graphics().setDepth(120);
     this.pauseGraphics = this.add.graphics().setDepth(200);
 
-    this.objectiveText = this.add.text(34, 42, "", {
+    this.objectiveText = this.add.text(51, 27, "", {
       fontFamily: "Microsoft YaHei, sans-serif",
-      fontSize: "19px",
-      color: "#e4e8e9",
+      fontSize: "17px",
+      color: "#f3d8ac",
       stroke: "#080b0f",
       strokeThickness: 5,
     });
 
-    this.statusText = this.add.text(34, 100, "", {
+    this.statusText = this.add.text(31, 71, "", {
       fontFamily: "Microsoft YaHei, sans-serif",
-      fontSize: "16px",
+      fontSize: "15px",
+      lineSpacing: 3,
       color: "#c8d0d2",
       stroke: "#080b0f",
       strokeThickness: 4,
     });
 
-    this.corruptionText = this.add.text(34, 178, "", {
+    this.corruptionText = this.add.text(31, 144, "", {
       fontFamily: "Consolas, Microsoft YaHei, monospace",
-      fontSize: "16px",
+      fontSize: "14px",
       fontStyle: "bold",
       color: "#78858a",
       stroke: "#080b0f",
       strokeThickness: 4,
       align: "center",
     });
-    this.corruptionBenefitText = this.add.text(402, 180, "", {
+    this.corruptionBenefitText = this.add.text(352, 146, "", {
       fontFamily: "Microsoft YaHei, sans-serif", fontSize: "13px", color: "#c4a7dc",
     }).setOrigin(1, 0);
 
-    this.profileText = this.add.text(34, 149, "", {
+    this.profileText = this.add.text(31, 119, "", {
       fontFamily: "Microsoft YaHei, sans-serif",
       fontSize: "14px",
       color: "#9facb0",
@@ -187,7 +190,7 @@ export class HudScene extends Phaser.Scene {
     });
 
     this.quickSlotTexts = Array.from({ length: 4 }, () => this.add.text(0, 0, "", {
-      fontFamily: "Microsoft YaHei, sans-serif", fontSize: "11px", color: "#cbd2d4", align: "center",
+      fontFamily: "Microsoft YaHei, sans-serif", fontSize: "13px", color: "#cbd2d4", align: "center",
     }).setOrigin(0.5).setDepth(21));
 
     this.bossNameText = this.add
@@ -1643,12 +1646,21 @@ export class HudScene extends Phaser.Scene {
     this.corruptionVignette.setAlpha(intensity * 0.63).setVisible(intensity > 0 && state.state === "playing");
 
     this.statusGraphics.clear();
-    this.statusGraphics.fillStyle(0x080b0f, 0.82).fillRoundedRect(24, 22, 390, 203, 12);
-    this.statusGraphics.lineStyle(1, 0x465057, 0.8).strokeRoundedRect(24, 22, 390, 203, 12);
-    this.statusGraphics.fillStyle(0x11171c, 1).fillRoundedRect(34, 72, 278, 18, 5);
-    this.statusGraphics.fillStyle(healthRatio > 0.3 ? 0xc84f46 : 0xe38b36, 1);
-    this.statusGraphics.fillRoundedRect(36, 74, 274 * healthRatio, 14, 4);
-    this.statusGraphics.lineStyle(1, 0xd4d9da, 0.35).strokeRoundedRect(34, 72, 278, 18, 5);
+    const panel = this.statusGraphics;
+    panel.fillStyle(0x070d11, 0.79).fillRoundedRect(16, 16, 352, 169, 5);
+    panel.lineStyle(1, 0x957f5e, 0.57).strokeRoundedRect(16, 16, 352, 169, 5);
+    panel.fillStyle(0xdaae69).fillTriangle(38, 30, 32, 40, 44, 40).fillTriangle(38, 47, 32, 40, 44, 40);
+    panel.fillStyle(0x412125).fillRect(32, 56, 320, 10);
+    const barWidth = Math.round(320 * healthRatio);
+    if (barWidth > 0) {
+      panel.fillStyle(healthRatio > 0.3 ? 0xba4137 : 0xee692e).fillRect(32, 56, barWidth, 10);
+      panel.fillStyle(0xffb58a, 0.56).fillRect(32, 56, barWidth, 2);
+      panel.fillStyle(0x620e13, 0.42).fillRect(32, 63, barWidth, 3);
+    }
+    panel.lineStyle(1, 0xe5c68d, 0.46).strokeRect(31, 55, 322, 12);
+    for (let tick = 1; tick < 10; tick++) {
+      panel.fillStyle(0x0b090b, 0.62).fillRect(32 + 32 * tick, 56, 1, 10);
+    }
 
     this.objectiveText.setText(state.objective);
     this.statusText.setText(
@@ -1660,9 +1672,12 @@ export class HudScene extends Phaser.Scene {
         : `腐化  ${formatCorruption(state.corruption)} / ${MAX_EFFECTIVE_CORRUPTION}`)
       .setColor(intensity > 0 ? "#e5b3ff" : "#aab0b8");
     this.corruptionBenefitText.setText(`小怪掉箱 · ${corruptionBoostLabel(state.corruption)}`);
-    this.statusGraphics.fillStyle(0x24152e, 1).fillRoundedRect(34, 202, 368, 10, 4);
-    if (intensity > 0) this.statusGraphics.fillStyle(0xa968dc, 1).fillRoundedRect(34, 202, Math.max(1, 368 * intensity), 10, 4);
-    this.statusGraphics.lineStyle(1, 0xc69de5, 0.55).strokeRoundedRect(34, 202, 368, 10, 4);
+    panel.fillStyle(0x281938).fillRect(32, 167, 320, 6);
+    if (intensity > 0) {
+      panel.fillStyle(0x9955c9).fillRect(32, 167, 320 * intensity, 6);
+      panel.fillStyle(0xe4bbff).fillRect(32, 167, 320 * intensity, 1);
+    }
+    panel.lineStyle(1, 0xc69de5, 0.48).strokeRect(31, 166, 322, 8);
     this.profileText
       .setText(
         state.weaponKind === "ranged"
@@ -1672,22 +1687,27 @@ export class HudScene extends Phaser.Scene {
       .setColor(
         state.weaponKind === "ranged" && state.loadedAmmo === 0 ? "#d88479" : "#9facb0",
       );
-    const barX = 346;
-    const barY = 654;
-    const slotWidth = 143;
+    const barY = 649;
+    const slotWidth = 158;
     const slotHeight = 54;
-    this.quickbarGraphics.clear();
-    this.quickbarGraphics.fillStyle(0x05080b, 0.78).fillRoundedRect(barX - 8, barY - 5, slotWidth * 4 + 22, slotHeight + 10, 9);
+    const bar = this.quickbarGraphics;
+    bar.clear();
     state.quickSlots.forEach((slot, index) => {
-      const x = barX + index * (slotWidth + 4);
-      const accent = index === 0 ? 0xc7985b : index === 1 ? 0x6da7cf : index === 2 ? 0x69b985 : 0x8d6cab;
-      this.quickbarGraphics.fillStyle(slot.selected ? 0x1a242b : 0x0d1418, 0.96).fillRoundedRect(x, barY, slotWidth, slotHeight, 5);
-      this.quickbarGraphics.lineStyle(slot.selected ? 2 : 1, accent, slot.selected ? 1 : 0.55).strokeRoundedRect(x, barY, slotWidth, slotHeight, 5);
-      const name = slot.label.length > 10 ? `${slot.label.slice(0, 9)}…` : slot.label;
+      const x = 315 + index * (slotWidth + 6);
+      const accent = slot.selected ? 0xe7b570 : 0x897d6c;
+      bar.fillStyle(slot.selected ? 0x241f18 : 0x090e13, 0.92).fillRoundedRect(x, barY, slotWidth, slotHeight, 4);
+      bar.lineStyle(1, accent, slot.selected ? 1 : 0.6).strokeRoundedRect(x, barY, slotWidth, slotHeight, 4);
+      if (slot.selected) bar.fillStyle(accent).fillRect(x + 5, barY, slotWidth - 10, 2);
+
+      const icon = slot.icon === "pouch" && slot.kind === "medicine" ? "bandage" : slot.icon;
+      if (this.quickIcons[index]?.texture.key !== (icon && weaponArtworkKey(icon))) {
+        this.quickIcons[index]?.destroy();
+        this.quickIcons[index] = icon && addInventoryIcon(this, icon, x + 26, barY + 27, 39, 39, 21);
+      }
       this.quickSlotTexts[index]
-        .setPosition(x + slotWidth / 2, barY + slotHeight / 2)
-        .setText(`[${slot.key}] ${name}${slot.quantity !== undefined ? `\n数量 ${slot.quantity}` : ""}`)
-        .setColor(slot.selected ? "#fff0d2" : "#b7c0c2");
+        .setPosition(x + slotWidth / 2 + (icon ? 21 : 0), barY + 27)
+        .setText(`[${slot.key}] ${slot.label}${slot.quantity !== undefined ? `\n数量 ${slot.quantity}` : ""}`)
+        .setColor(slot.selected ? "#ffdda2" : slot.icon ? "#dcd8cf" : "#9da8ad");
     });
     const preview = state.chestPreview;
     this.interactionText.setText(preview ? `${state.interactionPrompt} · ${CHEST_DETAILS[preview.type].name}` : state.interactionPrompt)
@@ -1718,21 +1738,24 @@ export class HudScene extends Phaser.Scene {
     if (mapState.revision === this.lastMapRevision) return;
     this.lastMapRevision = mapState.revision;
 
-    const panelX = 994;
-    const panelY = 24;
-    const panelWidth = 262;
-    const panelHeight = 196;
-    const mapX = panelX + 16;
-    const mapY = panelY + 30;
-    const mapWidth = panelWidth - 32;
-    const mapHeight = panelHeight - 44;
-    const scale = Math.min(mapWidth / mapState.width, mapHeight / mapState.height);
+    const panelX = 1020;
+    const panelY = 16;
+    const panelWidth = 244;
+    const panelHeight = 166;
+    const scale = Math.min((panelWidth - 24) / mapState.width, (panelHeight - 24) / mapState.height);
+    const mapX = panelX + (panelWidth - mapState.width * scale) / 2;
+    const mapY = panelY + (panelHeight - mapState.height * scale) / 2;
 
     this.minimapGraphics.clear();
-    this.minimapGraphics.fillStyle(0x080b0e, 0.88).fillRoundedRect(panelX, panelY, panelWidth, panelHeight, 12);
-    this.minimapGraphics.lineStyle(1, 0x58636a, 0.75).strokeRoundedRect(panelX, panelY, panelWidth, panelHeight, 12);
-    this.minimapGraphics.fillStyle(0xcfd7d9, 0.9).fillRect(panelX + 16, panelY + 17, 6, 2);
-    this.minimapGraphics.fillStyle(0x8d999d, 0.9).fillRect(panelX + 25, panelY + 17, 28, 2);
+    this.minimapGraphics.fillStyle(0x070d11, 0.8).fillRoundedRect(panelX, panelY, panelWidth, panelHeight, 5);
+    this.minimapGraphics.lineStyle(1, 0x957f5e, 0.62).strokeRoundedRect(panelX, panelY, panelWidth, panelHeight, 5);
+    this.minimapGraphics.lineStyle(1, 0x7b938e, 0.1);
+    for (let x = 0; x <= mapState.width; x += 12) {
+      this.minimapGraphics.lineBetween(mapX + x * scale, mapY, mapX + x * scale, mapY + mapState.height * scale);
+    }
+    for (let y = 0; y <= mapState.height; y += 11) {
+      this.minimapGraphics.lineBetween(mapX, mapY + y * scale, mapX + mapState.width * scale, mapY + y * scale);
+    }
 
     for (let y = 0; y < mapState.height; y += 1) {
       for (let x = 0; x < mapState.width; x += 1) {

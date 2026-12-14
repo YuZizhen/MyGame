@@ -13,7 +13,7 @@ export function markVaultPassages(scene: Phaser.Scene, dungeon: DungeonData, til
   }
 
   const floor = scene.add.graphics().setDepth(-980).setName("vault-corridor-floor");
-  floor.fillStyle(0x9aacaa, 0.11);
+  floor.fillStyle(0x9aacaa, 0.045);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       if (!corridor[y * width + x]) continue;
@@ -92,9 +92,11 @@ function addTorch(scene: Phaser.Scene, x: number, y: number, height: number, nam
   const fireY = y - height + 4;
   scene.add.image(x, y, SCENERY_TEXTURES.torchBase).setOrigin(0.5, 1).setScale(scale).setDepth(y).setName(name);
   const glow = scene.add.image(x, fireY - 12, "soft_glow")
-    .setScale(0.98).setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.78);
+    .setScale(1.36).setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.85);
+  scene.add.image(x, fireY + 18, "soft_glow").setScale(3.5, 3.1).setAlpha(0.39)
+    .setDepth(-950).setBlendMode(Phaser.BlendModes.ADD);
   const pool = scene.add.image(x, y + 12, "soft_glow")
-    .setScale(1.55, 0.9).setDepth(-958).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.44);
+    .setScale(2.5, 1.45).setDepth(-958).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.38);
   const flame = scene.add.image(x, fireY, SCENERY_TEXTURES.torchFlame)
     .setOrigin(0.5, 1).setScale(scale).setDepth(y + 2).setName("vault-torch-fire");
   const phase = Math.floor(x * 7 + y * 11) % 251;

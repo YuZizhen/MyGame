@@ -97,7 +97,7 @@ export function prepareHunterMovement(
 export function attachHunterMovement(
   scene: Phaser.Scene,
   player: Phaser.Physics.Arcade.Sprite,
-  shadow: Phaser.GameObjects.Ellipse,
+  shadow: Phaser.GameObjects.Image,
   currentPose: () => { rolling: boolean; weapon?: ItemInstance; reload: number },
 ) {
   if (!scene.textures.exists(HUNTER_TORSO)) return undefined;
@@ -157,7 +157,7 @@ export function attachHunterMovement(
       .setAlpha(player.alpha);
     if (artwork.depth !== depth) artwork.setDepth(depth);
     if (artwork.tintTopLeft !== player.tintTopLeft) artwork.setTint(player.tintTopLeft);
-    shadow.setPosition(player.x + 3, player.y + 20).setScale(1 - bounce * 0.026);
+    shadow.setPosition(player.x + 6, player.y + 13).setDisplaySize(104 - bounce * 3, 64 - bounce * 2);
     shadow.setAlpha(player.alpha * (1 - bounce * 0.06));
     if (shadow.depth !== depth - 1) shadow.setDepth(depth - 1);
     weapons.render({

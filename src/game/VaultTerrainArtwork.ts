@@ -1,4 +1,5 @@
-import type Phaser from "phaser";
+import Phaser from "phaser";
+import { contactShadow } from "./VaultLighting";
 import { TERRAIN_TILES, type TerrainFeature } from "./types";
 import { SCENERY_TEXTURES, VAULT_ART } from "./VaultArtwork";
 
@@ -111,32 +112,40 @@ function paintTerrain(
   paintStone(context, outline, material, { x: 0, y: 1 }, "#2d3238");
   context.save();
   context.clip(outline);
-  context.fillStyle = "rgba(3, 5, 8, 0.62)";
+  context.fillStyle = "rgba(3, 5, 8, 0.45)";
   context.fillRect(0, 0, width, height);
   paintStone(context, bottom, material, { x: 1, y: 0 }, "#df5215");
   context.save();
   context.clip(bottom);
   const heat = context.createRadialGradient(width * 0.55, height * 0.71, 6, width * 0.55, height * 0.71, width * 0.74);
-  heat.addColorStop(0, "rgba(255, 101, 22, 0.54)");
-  heat.addColorStop(0.65, "rgba(187, 43, 10, 0.2)");
+  heat.addColorStop(0, "rgba(255, 124, 22, 0.42)");
+  heat.addColorStop(0.65, "rgba(187, 43, 10, 0.24)");
   heat.addColorStop(1, "rgba(5, 2, 2, 0.7)");
   context.fillStyle = heat;
   context.fillRect(0, 0, width, height);
   context.restore();
-  context.strokeStyle = "rgba(255, 93, 23, 0.34)";
-  context.lineWidth = 7;
+  context.shadowColor = "#ff5300";
+  context.shadowBlur = 18;
+  context.strokeStyle = "rgba(255, 105, 16, 0.55)";
+  context.lineWidth = 2;
   context.stroke(bottom);
-
-  const rim = context.createLinearGradient(0, 0, 0, height);
-  rim.addColorStop(0, "#25252a");
-  rim.addColorStop(0.7, "#312724");
-  rim.addColorStop(1, "#101114");
-  context.strokeStyle = rim;
-  context.lineWidth = 10;
+  context.shadowBlur = 0;
+  context.strokeStyle = "rgba(8,9,10,0.8)";
+  context.lineWidth = 18;
   context.stroke(outline);
   context.restore();
-  context.strokeStyle = "rgba(123, 116, 107, 0.46)";
-  context.lineWidth = 3;
+  // Broken rock faces along the rim share the wall texture.
+  if (material) {
+    const pattern = context.createPattern(material, "repeat");
+    pattern?.setTransform(new DOMMatrix().translate(0, -height).scale(width * 2 / material.width, height * 2 / material.height));
+    context.strokeStyle = pattern ?? "#2d2927";
+    context.lineWidth = 10;
+    context.setLineDash([11, 2, 26, 1, 8, 2, 17, 1]);
+    context.stroke(outline);
+    context.setLineDash([]);
+  }
+  context.strokeStyle = "rgba(228, 143, 80, 0.21)";
+  context.lineWidth = 1;
   context.stroke(outline);
 }
 
@@ -164,6 +173,7 @@ export function drawVaultTerrain(scene: Phaser.Scene, features: TerrainFeature[]
     const x = left * tileSize + width / 2;
     const y = top * tileSize + height;
     if (tile === TERRAIN_TILES.rock) {
+      contactShadow(scene, x + 12, y - height * 0.24, width * 1.47, height * 0.92);
       const useColumn = rockIndex++ % 2 === 0;
       const crownKey = `${SCENERY_TEXTURES.column}-crown`;
       const footKey = `${SCENERY_TEXTURES.column}-foot`;
@@ -182,7 +192,8 @@ export function drawVaultTerrain(scene: Phaser.Scene, features: TerrainFeature[]
       }
     } else {
       const glow = scene.add.image(x, y - height * 0.32, "soft_glow").setTint(0xff713b)
-        .setDisplaySize(width * 1.48, height * 0.95).setDepth(-961).setAlpha(0.54);
+        .setDisplaySize(width * 1.75, height * 1.38).setDepth(-961).setAlpha(0.48)
+        .setBlendMode(Phaser.BlendModes.ADD);
       scene.tweens.add({ targets: glow, alpha: 0.74, duration: 680 + (top % 7) * 100, yoyo: true, repeat: -1 });
       if (scene.textures.exists(SCENERY_TEXTURES.hotRubble)) {
         const lowerLip = cells.filter(({ y: cellY }) => cellY === top + height / tileSize - 1);

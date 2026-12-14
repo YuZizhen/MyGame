@@ -208,8 +208,13 @@ export function attachActorArtwork(
   // Keep the existing physics sprite and its dimensions. Only the render image uses the larger texture.
   sprite.cameraFilter = 0x7fffffff;
   const artwork = scene.add.image(sprite.x, sprite.y, key).setName(key);
+  const shadow = scene.add.image(sprite.x, sprite.y, "vault-contact-shade")
+    .setDisplaySize(sprite.displayWidth * 1.45, sprite.displayHeight * 0.85);
   const sync = (): void => {
     const hit = hitPose?.();
+    shadow.setPosition(sprite.x + 6, sprite.y + sprite.displayHeight * 0.19)
+      .setVisible(sprite.visible).setAlpha(sprite.alpha * 0.96);
+    if (shadow.depth !== sprite.depth - 1) shadow.setDepth(sprite.depth - 1);
     artwork
       .setVisible(sprite.visible)
       .setPosition(sprite.x + (hit?.x ?? 0), sprite.y + (hit?.y ?? 0))
@@ -223,6 +228,7 @@ export function attachActorArtwork(
   sprite.once(Phaser.GameObjects.Events.DESTROY, () => {
     scene.events.off(Phaser.Scenes.Events.POST_UPDATE, sync);
     artwork.destroy();
+    shadow.destroy();
   });
   sync();
 }
@@ -278,7 +284,6 @@ export function drawMaterialLayer(
   scene: Phaser.Scene,
   dungeon: DungeonData,
   tileSize: number,
-  isLavaEdge: (x: number, y: number) => boolean,
 ): boolean {
   if (!prepareMaterialTiles(scene, tileSize)) return false;
   const { bossRoom, width, height, tiles } = dungeon;
@@ -287,8 +292,7 @@ export function drawMaterialLayer(
     const bossFloor = x >= bossRoom.x && x < bossRoom.x + bossRoom.width
       && y >= bossRoom.y && y < bossRoom.y + bossRoom.height;
     const wall = y < height - 1 && tiles[(y + 1) * width + x] === 1;
-    const material = ground ? (bossFloor ? 3 : 0) : wall ? 2 : isLavaEdge(x, y) ? 1 : -1;
-    if (material < 0) return -1;
+    const material = ground ? (bossFloor ? 3 : 0) : wall ? 2 : 1;
     return material * TILES_PER_SWATCH + swatchCoordinate(y) * SWATCH_TILES + swatchCoordinate(x);
   }));
   const map = scene.make.tilemap({ data, tileWidth: tileSize, tileHeight: tileSize });
@@ -307,6 +311,6 @@ export function drawMaterialLayer(
     tile.flipX = isMirroredTile(tile.x);
     tile.flipY = isMirroredTile(tile.y);
   });
-  layer.setDepth(-990).setAlpha(0.9);
+  layer.setDepth(-990).setAlpha(0.76);
   return true;
 }

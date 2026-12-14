@@ -157,6 +157,7 @@ export interface HudState {
     key: "1" | "2" | "3" | "4";
     label: string;
     kind: "weapon" | "medicine";
+    icon?: ItemIcon;
     selected: boolean;
     quantity?: number;
   }[];

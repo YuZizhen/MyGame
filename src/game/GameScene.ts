@@ -9,6 +9,7 @@ import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
 import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
 import { dressVaultWalls, markVaultPassages } from "./VaultScenery";
+import { contactShadow, lightVault, VaultFog } from "./VaultLighting";
 import { drawVaultTerrain, type CaveColumn } from "./VaultTerrainArtwork";
 import { absorbArmorDamage, equipArmorFromContainer, repairArmor, unequipArmor } from "../domain/armor";
 import {
@@ -210,7 +211,7 @@ export class GameScene extends Phaser.Scene {
   private chestBlockerGroup!: Phaser.Physics.Arcade.StaticGroup;
   private enemyGroup!: Phaser.Physics.Arcade.Group;
   private player!: Phaser.Physics.Arcade.Sprite;
-  private playerShadow!: Phaser.GameObjects.Ellipse;
+  private playerShadow!: Phaser.GameObjects.Image;
   private corruptionAura!: Phaser.GameObjects.Image;
   private corruptionIntensity = 0;
   private hunterArtwork?: ReturnType<typeof attachHunterMovement>;
@@ -221,7 +222,7 @@ export class GameScene extends Phaser.Scene {
   private loadout!: LoadoutState;
   private runId = "";
   private boss!: MobState;
-  private fogGraphics!: Phaser.GameObjects.Graphics;
+  private fog!: VaultFog;
   private mapState!: RuntimeMapState;
   private exploredRooms = new Set<number>();
   private hp = PLAYER_MAX_HP;
@@ -443,6 +444,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
+    this.fog.follow(this.player.x / TILE_SIZE, this.player.y / TILE_SIZE, this.visionRadius);
     this.playerLantern.setPosition(this.player.x, this.player.y + 8);
     this.corruptionAura.setPosition(this.player.x, this.player.y + 10);
     if (!this.pauseMenuOpen) {
@@ -731,182 +733,17 @@ export class GameScene extends Phaser.Scene {
   private drawDungeon(): void {
     let graphics = this.add.graphics().setDepth(-1000);
     graphics.fillStyle(0x100705).fillRect(0, 0, this.worldWidth, this.worldHeight);
-    const tileAt = (x: number, y: number): number =>
-      x >= 0 && y >= 0 && x < this.dungeon.width && y < this.dungeon.height
-        ? this.dungeon.tiles[y * this.dungeon.width + x]
-        : 0;
-    const isFloor = (x: number, y: number): boolean => tileAt(x, y) === 1;
-    const isLavaEdge = (x: number, y: number): boolean => {
-      if (tileAt(x, y) !== 0) return false;
-      for (let offsetY = -2; offsetY <= 2; offsetY += 1) {
-        for (let offsetX = -2; offsetX <= 2; offsetX += 1) {
-          if (Math.abs(offsetX) + Math.abs(offsetY) <= 2 && isFloor(x + offsetX, y + offsetY)) return true;
-        }
-      }
-      return false;
-    };
-    const hasMaterialArt = drawMaterialLayer(this, this.dungeon, TILE_SIZE, isLavaEdge);
-    const hasScenery = this.textures.exists(SCENERY_TEXTURES.torchBase);
+    const hasMaterialArt = drawMaterialLayer(this, this.dungeon, TILE_SIZE);
 
-    // 不可进入的岩浆外缘：深色熔岩带先连成片，再叠少量亮纹，避免出现方格贴图感。
-    for (let y = 0; y < this.dungeon.height; y += 1) {
-      let runStart = -1;
-      for (let x = 0; x <= this.dungeon.width; x += 1) {
-        const lava = x < this.dungeon.width && isLavaEdge(x, y);
-        if (lava && runStart === -1) runStart = x;
-        if ((!lava || x === this.dungeon.width) && runStart !== -1) {
-          graphics.fillStyle(0x541b12, 0.94).fillRect(
-            runStart * TILE_SIZE,
-            y * TILE_SIZE,
-            (x - runStart) * TILE_SIZE + 1,
-            TILE_SIZE + 1,
-          );
-          graphics.fillStyle(0x9f321b, 0.34).fillRoundedRect(
-            runStart * TILE_SIZE + 7,
-            y * TILE_SIZE + 12,
-            Math.max(10, (x - runStart) * TILE_SIZE - 14),
-            TILE_SIZE - 24,
-            18,
-          );
-          runStart = -1;
-        }
-      }
+    if (!hasMaterialArt) {
+      graphics.fillStyle(0x282e32);
+      this.dungeon.tiles.forEach((tile, index) => {
+        if (tile) graphics.fillRect(index % this.dungeon.width * TILE_SIZE,
+          Math.floor(index / this.dungeon.width) * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      });
     }
-    for (let y = 0; y < this.dungeon.height; y += 1) {
-      for (let x = 0; x < this.dungeon.width; x += 1) {
-        if (hasMaterialArt || !isLavaEdge(x, y)) continue;
-        const pixelX = x * TILE_SIZE;
-        const pixelY = y * TILE_SIZE;
-        if ((x + y) % 2 === 0) {
-          graphics.fillStyle(0x6b2115, 0.58).fillEllipse(pixelX + 32, pixelY + 32, 112, 78);
-        }
-        if ((x * 17 + y * 29) % 5 !== 0) continue;
-        graphics.fillStyle(0xe65a24, 0.38).fillEllipse(pixelX + 32, pixelY + 34, 48, 22);
-        graphics.lineStyle(3, 0xf08a38, 0.58);
-        graphics.beginPath()
-          .moveTo(pixelX + 9, pixelY + 30)
-          .lineTo(pixelX + 25, pixelY + 23 + ((x + y) % 9))
-          .lineTo(pixelX + 43, pixelY + 38)
-          .lineTo(pixelX + 58, pixelY + 28)
-          .strokePath();
-        if ((x * 13 + y * 7) % 5 === 0) {
-          graphics.fillStyle(0xffcc68, 0.72).fillCircle(pixelX + 27, pixelY + 28, 3);
-        }
-      }
-    }
-
-    // 连续铺地，逻辑网格不再直接显示为方形地砖。
-    graphics.fillStyle(0x242a2d);
-    for (let y = 0; y < this.dungeon.height; y += 1) {
-      let runStart = -1;
-      for (let x = 0; x <= this.dungeon.width; x += 1) {
-        const isGroundTile = x < this.dungeon.width && tileAt(x, y) !== 0;
-        if (isGroundTile && runStart === -1) runStart = x;
-        if ((!isGroundTile || x === this.dungeon.width) && runStart !== -1) {
-          graphics.fillRect(runStart * TILE_SIZE, y * TILE_SIZE, (x - runStart) * TILE_SIZE + 1, TILE_SIZE + 1);
-          runStart = -1;
-        }
-      }
-    }
-
+    lightVault(this, this.dungeon, TILE_SIZE);
     graphics = this.add.graphics().setDepth(-970);
-
-    // 房间级磨损、灰尘与长裂缝，避免重复的小方格纹理。
-    for (const room of this.dungeon.rooms) {
-      const left = room.x * TILE_SIZE;
-      const top = room.y * TILE_SIZE;
-      const width = room.width * TILE_SIZE;
-      const height = room.height * TILE_SIZE;
-      const centerX = (room.centerX + 0.5) * TILE_SIZE;
-      const centerY = (room.centerY + 0.5) * TILE_SIZE;
-
-      graphics.fillStyle(room.id % 3 === 0 ? 0x343b3e : 0x1e2427, 0.12);
-      graphics.fillEllipse(
-        centerX + ((room.id * 37) % 120) - 60,
-        centerY + ((room.id * 53) % 100) - 50,
-        Math.min(width * 0.58, 460),
-        Math.min(height * 0.42, 300),
-      );
-      graphics.fillStyle(0x12171a, 0.2);
-      graphics.fillEllipse(left + width * 0.28, top + height * 0.7, 110 + (room.id % 4) * 24, 52 + (room.id % 3) * 16);
-
-      for (let crack = 0; crack < 2 + (room.id % 3); crack += 1) {
-        const startX = left + 70 + ((room.id * 97 + crack * 149) % Math.max(100, width - 140));
-        const startY = top + 70 + ((room.id * 71 + crack * 113) % Math.max(100, height - 140));
-        graphics.lineStyle(2 + (crack % 2), 0x0e1316, 0.44);
-        graphics.beginPath();
-        graphics.moveTo(startX, startY);
-        graphics.lineTo(startX + 34, startY + 15);
-        graphics.lineTo(startX + 63, startY + 54);
-        graphics.lineTo(startX + 96, startY + 66);
-        graphics.strokePath();
-        graphics.lineStyle(1, 0x4b5559, 0.14);
-        graphics.beginPath().moveTo(startX + 35, startY + 16).lineTo(startX + 21, startY + 45).strokePath();
-      }
-
-      if (!hasScenery && room.id % 3 === 1 && !room.isBoss) {
-        const glow = this.add
-          .image(left + 76, top + 76, "soft_glow")
-          .setTint(0xd98632)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setAlpha(0.11)
-          .setScale(1.15)
-          .setDepth(-850);
-        this.tweens.add({ targets: glow, alpha: 0.17, scale: 1.22, duration: 1700 + room.id * 23, yoyo: true, repeat: -1 });
-      }
-    }
-
-    // 少量余烬裂缝与碎石让相同轮廓的房间仍有局部差异。
-    for (let y = 1; y < this.dungeon.height - 1; y += 1) {
-      for (let x = 1; x < this.dungeon.width - 1; x += 1) {
-        if (!isFloor(x, y) || (x * 37 + y * 61) % 47 !== 0) continue;
-        const pixelX = x * TILE_SIZE;
-        const pixelY = y * TILE_SIZE;
-        graphics.fillStyle(0x151719, 0.55).fillEllipse(pixelX + 24, pixelY + 42, 34, 16);
-        graphics.fillStyle(0x48494a, 0.72).fillCircle(pixelX + 20, pixelY + 37, 7);
-        graphics.fillStyle(0x2e3031, 0.8).fillCircle(pixelX + 31, pixelY + 43, 5);
-        if ((x + y) % 3 === 0) {
-          graphics.lineStyle(2, 0xb54422, 0.58)
-            .beginPath()
-            .moveTo(pixelX + 8, pixelY + 18)
-            .lineTo(pixelX + 27, pixelY + 26)
-            .lineTo(pixelX + 46, pixelY + 17)
-            .strokePath();
-        }
-      }
-    }
-
-    // 墙脚环境遮蔽、墙面和墙顶高光，让可行走区域拥有明确厚度。
-    for (let y = 0; y < this.dungeon.height; y += 1) {
-      for (let x = 0; x < this.dungeon.width; x += 1) {
-        if (!isFloor(x, y)) continue;
-        const pixelX = x * TILE_SIZE;
-        const pixelY = y * TILE_SIZE;
-        if (tileAt(x, y - 1) === 0) {
-          graphics.fillStyle(0x06090b, 0.62).fillRect(pixelX, pixelY, TILE_SIZE, 18);
-          graphics.fillStyle(0x141b21, hasMaterialArt ? 0.68 : 1).fillRect(pixelX, pixelY - 28, TILE_SIZE, 28);
-          graphics.fillStyle(0x3a4247, hasMaterialArt ? 0.46 : 1).fillRect(pixelX, pixelY - 40, TILE_SIZE, 13);
-          graphics.lineStyle(3, 0x69747a, 0.62).beginPath().moveTo(pixelX + 4, pixelY - 39).lineTo(pixelX + 48, pixelY - 39).strokePath();
-          if ((x * 7 + y * 11) % 3 === 0) {
-            graphics.lineStyle(2, 0x11171a, 0.8).beginPath().moveTo(pixelX + 25, pixelY - 35).lineTo(pixelX + 20, pixelY - 28).strokePath();
-          }
-        }
-        if (tileAt(x, y + 1) === 0) {
-          graphics.fillStyle(0x06090b, 0.5).fillRect(pixelX, pixelY + TILE_SIZE - 15, TILE_SIZE, 15);
-          graphics.lineStyle(8, 0x171d21, 0.9).beginPath().moveTo(pixelX, pixelY + TILE_SIZE).lineTo(pixelX + TILE_SIZE, pixelY + TILE_SIZE).strokePath();
-          graphics.lineStyle(3, 0x465057, 0.45).beginPath().moveTo(pixelX + 5, pixelY + TILE_SIZE - 4).lineTo(pixelX + 55, pixelY + TILE_SIZE - 4).strokePath();
-        }
-        if (tileAt(x - 1, y) === 0) {
-          graphics.fillStyle(0x06090b, 0.48).fillRect(pixelX, pixelY, 16, TILE_SIZE);
-          graphics.lineStyle(8, 0x20272b, 0.95).beginPath().moveTo(pixelX, pixelY).lineTo(pixelX, pixelY + TILE_SIZE).strokePath();
-          graphics.lineStyle(3, 0x566167, 0.4).beginPath().moveTo(pixelX + 4, pixelY + 7).lineTo(pixelX + 4, pixelY + 53).strokePath();
-        }
-        if (tileAt(x + 1, y) === 0) {
-          graphics.fillStyle(0x06090b, 0.55).fillRect(pixelX + TILE_SIZE - 16, pixelY, 16, TILE_SIZE);
-          graphics.lineStyle(8, 0x171d21, 0.95).beginPath().moveTo(pixelX + TILE_SIZE, pixelY).lineTo(pixelX + TILE_SIZE, pixelY + TILE_SIZE).strokePath();
-        }
-      }
-    }
 
     this.caveColumns = drawVaultTerrain(this, this.dungeon.terrain, TILE_SIZE);
     const passageTorches = markVaultPassages(this, this.dungeon, TILE_SIZE);
@@ -954,11 +791,11 @@ export class GameScene extends Phaser.Scene {
   private createPlayer(): void {
     const startX = (this.dungeon.startRoom.centerX + 0.5) * TILE_SIZE;
     const startY = (this.dungeon.startRoom.centerY + 0.5) * TILE_SIZE;
-    this.playerShadow = this.add.ellipse(startX, startY + 20, 54, 24, 0x050709, 0.55).setDepth(5);
+    this.playerShadow = contactShadow(this, startX, startY + 18, 104, 64);
     this.corruptionIntensity = 0;
     this.corruptionAura = createCorruptionAura(this).setPosition(startX, startY).setDepth(4).setAlpha(0);
     this.playerLantern = this.add.image(startX, startY + 8, "soft_glow")
-      .setBlendMode(Phaser.BlendModes.ADD).setDepth(-890).setScale(1.12).setAlpha(0.4);
+      .setBlendMode(Phaser.BlendModes.ADD).setDepth(-890).setScale(2.28, 1.9).setAlpha(0.39);
     this.player = this.physics.add.sprite(startX, startY, "player").setDepth(6);
     this.player.setCircle(18, 23, 18).setCollideWorldBounds(true);
     this.hunterArtwork = attachHunterMovement(this, this.player, this.playerShadow, () => {
@@ -1775,7 +1612,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private createFog(): void {
-    this.fogGraphics = this.add.graphics().setDepth(5000);
+    this.fog = new VaultFog(this, this.dungeon.width, this.dungeon.height, TILE_SIZE);
     this.searchGraphics = this.add.graphics().setDepth(6100);
   }
 
@@ -3117,37 +2954,15 @@ export class GameScene extends Phaser.Scene {
         const index = y * this.dungeon.width + x;
         if (dx * dx + dy * dy <= radiusSquared && !this.mapState.explored[index]) {
           this.mapState.explored[index] = true;
+          this.fog.reveal(x, y);
           exploredChanged = true;
         }
       }
     }
     if (exploredChanged) this.markMapDirty();
 
-    this.fogGraphics.clear();
-    for (let y = 0; y < this.dungeon.height; y += 1) {
-      let runStart = 0;
-      let runAlpha = this.fogAlphaForTile(0, y, playerCenterX, playerCenterY, radiusSquared);
-      for (let x = 1; x <= this.dungeon.width; x += 1) {
-        const alpha = x < this.dungeon.width ? this.fogAlphaForTile(x, y, playerCenterX, playerCenterY, radiusSquared) : -1;
-        if (alpha !== runAlpha) {
-          if (runAlpha > 0) {
-            this.fogGraphics.fillStyle(0x030506, runAlpha);
-            this.fogGraphics.fillRect(runStart * TILE_SIZE, y * TILE_SIZE, (x - runStart) * TILE_SIZE + 1, TILE_SIZE + 1);
-          }
-          runStart = x;
-          runAlpha = alpha;
-        }
-      }
-    }
-
+    this.fog.follow(playerCenterX, playerCenterY, radius, true);
     if (force) this.emitHudState();
-  }
-
-  private fogAlphaForTile(x: number, y: number, playerTileX: number, playerTileY: number, radiusSquared: number): number {
-    const dx = x + 0.5 - playerTileX;
-    const dy = y + 0.5 - playerTileY;
-    if (dx * dx + dy * dy <= radiusSquared) return 0;
-    return this.mapState.explored[y * this.dungeon.width + x] ? 0.62 : 0.97;
   }
 
   private emitHudState(): void {
@@ -3202,9 +3017,11 @@ export class GameScene extends Phaser.Scene {
       magazineSize: ranged ? weaponStats.magazineSize ?? 0 : 0,
       reserveAmmo: ranged && weaponStats.ammoType ? loadoutAmmoCount(this.loadout, weaponStats.ammoType) : 0,
       quickSlots: [
-        { key: "1", label: this.loadout.weapon?.name ?? "近战槽为空", kind: "weapon", selected: this.selectedWeaponSlot === 1 },
-        { key: "2", label: this.loadout.rangedWeapon?.name ?? "远程槽为空", kind: "weapon", selected: this.selectedWeaponSlot === 2 },
-        { key: "3", label: medicineSlots[0]?.item.name ?? "空", kind: "medicine", selected: selectedMedicine?.item.id === medicineSlots[0]?.item.id, quantity: medicineSlots[0] ? medicineSlots[0].item.quantity ?? 1 : undefined },
+        { key: "1", label: this.loadout.weapon?.name ?? "近战槽为空", icon: this.loadout.weapon?.icon, kind: "weapon", selected: this.selectedWeaponSlot === 1 },
+        { key: "2", label: this.loadout.rangedWeapon?.name ?? "远程槽为空", icon: this.loadout.rangedWeapon?.icon, kind: "weapon", selected: this.selectedWeaponSlot === 2 },
+        { key: "3", label: medicineSlots[0]?.item.name ?? "医疗槽为空", icon: medicineSlots[0]?.item.icon, kind: "medicine",
+          selected: Boolean(selectedMedicine && selectedMedicine.item.id === medicineSlots[0]?.item.id),
+          quantity: medicineSlots[0] ? medicineSlots[0].item.quantity ?? 1 : undefined },
         { key: "4", label: "特殊药剂 · 未开放", kind: "medicine", selected: false },
       ],
       timedAction,
