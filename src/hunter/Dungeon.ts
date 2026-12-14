@@ -181,7 +181,7 @@ export function dungeonStage(
   key.shadow.bias = -0.00025;
   node(scene, new T.DirectionalLight(0x82cfff, 2.47), -5, 3, -4);
   scene.add(new T.HemisphereLight(0xc6deff, 0xff7142, 1.02));
-  return (cx: number, cy: number, w: number, h: number, t: number) => {
+  const update = (cx: number, cy: number, w: number, h: number, t: number) => {
     for (const p of chunks.values())
       p.visible =
         Math.abs(p.position.x + 4 - cx) < w / 2 + 6 && Math.abs(p.position.z * PITCH + 4 - cy) < h / 2 + 7;
@@ -197,4 +197,5 @@ export function dungeonStage(
       l.intensity = p ? 18 + 2.21 * Math.sin(8 * t + i) : 0;
     });
   };
+  return { update, basalt };
 }

@@ -118,7 +118,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
     const enemies = data.enemies.map((e) => {
       let spawn = molds.get(e.kind);
       if (!spawn) {
-        spawn = creature(e.kind, halo);
+        spawn = creature(e.kind, halo, stage.basalt);
         molds.set(e.kind, spawn);
       }
       const rig = spawn();
@@ -165,7 +165,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
         camera.updateProjectionMatrix();
         camera.position.set(cx, 32 * PITCH, worldZ(cy) + 32 * Math.sqrt(1 - PITCH * PITCH));
         camera.lookAt(cx, 0, worldZ(cy));
-        stage(cx, cy, w, h, elapsed);
+        stage.update(cx, cy, w, h, elapsed);
         const distance = Math.hypot(px - player.x, py - player.y);
         px = player.x;
         py = player.y;

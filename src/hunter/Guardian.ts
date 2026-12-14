@@ -1,79 +1,10 @@
 import * as T from "three";
-import { glow, line, mesh, node, weld } from "./model";
-import { plate } from "./Regalia";
+import { glow, mesh, node } from "./model";
 import { sealMap } from "./Rites";
 import { worldZ } from "./Dungeon";
 
 export type Rite = "charge" | "sweep" | "pulse";
 const tau = Math.PI * 2;
-
-export function guardianArmor(body: T.Group, s: number, black: T.Material, gold: T.Material, fire: T.Material) {
-  // Taper each horn along its own curved spine, with bands following the tangent.
-  const curve = new T.CatmullRomCurve3([
-    new T.Vector3(0.16 * s, 0.68, 0.28),
-    new T.Vector3(0.43 * s, 0.81, 0.26),
-    new T.Vector3(0.62 * s, 1.06, 0.07),
-    new T.Vector3(0.58 * s, 1.25, -0.15),
-    new T.Vector3(0.39 * s, 1.36, -0.32),
-  ]);
-  const radius = (f: number) => 0.154 * Math.pow(1 - f, 0.72);
-  for (let i = 0; i < 16; i++) {
-    const f = i / 16,
-      a = curve.getPointAt(f),
-      b = curve.getPointAt(f + 1 / 16);
-    const middle = a.clone().lerp(b, 0.5);
-    const part = mesh(
-      body,
-      new T.CylinderGeometry(radius(f + 1 / 16), radius(f) * 1.07, a.distanceTo(b) * 1.07, 10),
-      i === 2 || i === 7 || i > 12 ? gold : i === 4 || i === 10 ? fire : black,
-    );
-    part.position.copy(middle);
-    part.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), b.sub(a).normalize());
-  }
-  for (let i = 0; i < 3; i++) {
-    const y = 0.52 - i * 0.11;
-    plate(body, gold, [s * 0.25, y, 0.394], [s * (0.18 - i * 0.041), y - 0.227, 0.536], 0.061, 0.057);
-    plate(body, black, [s * 0.221, y, 0.446], [s * (0.17 - i * 0.041), y - 0.214, 0.554], 0.052);
-    const from = [s * (0.21 + i * 0.063), 0.55 - i * 0.08, -0.12];
-    const to = [s * (0.72 + i * 0.19), 1.02 - i * 0.19, -0.74 + i * 0.086];
-    plate(body, black, from, to, 0.163, 0.093);
-    line(body, gold, 0.023, from, [s * (0.54 + i * 0.102), 0.76 - i * 0.113, -0.237], to);
-    line(body, fire, 0.014, from, [s * (0.49 + i * 0.102), 0.78 - i * 0.113, -0.208], to);
-  }
-  line(body, gold, 0.023, [0, 0.59, 0.55], [s * 0.145, 0.685, 0.531], [s * 0.31, 0.727, 0.406]);
-  plate(body, gold, [0, 0.605, 0.569], [s * 0.03, 0.925, 0.194], 0.071, 0.074);
-  plate(body, fire, [0, 0.639, 0.587], [s * 0.017, 0.874, 0.307], 0.033, 0.067);
-}
-
-// Independent of the shoulders so the eclipse turns continuously through a slam.
-export function eclipse(model: T.Group, halo: T.Texture) {
-  const ring = node(model, new T.Group(), 0, 1.23, -0.53);
-  ring.rotation.x = -0.71;
-  const gilded = new T.MeshStandardMaterial({ color: 0xe6a154, metalness: 0.69, roughness: 0.32 });
-  const fire = new T.MeshBasicMaterial({ color: 0xff6b0e, toneMapped: false });
-  for (const r of [0.86, 0.98, 1.026])
-    mesh(ring, new T.TorusGeometry(r, r === 0.98 ? 0.034 : 0.011, 6, 88), r === 0.98 ? gilded : fire);
-  for (let i = 0; i < 48; i++) {
-    const a = (i * tau) / 48,
-      long = i % 4 === 0;
-    const spike = mesh(
-      ring,
-      new T.OctahedronGeometry(1),
-      long ? gilded : fire,
-      Math.sin(a) * 1.035,
-      Math.cos(a) * 1.035,
-    );
-    spike.rotation.z = -a;
-    spike.scale.set(long ? 0.061 : 0.013, long ? 0.214 : 0.048, 0.03);
-    if (long) node(ring, glow(halo, 0xff5109, 0.44), spike.position.x, spike.position.y);
-  }
-  weld(ring);
-  return (t: number, power: number) => {
-    ring.rotation.z = t * 0.32 + power * 0.36;
-    ring.scale.setScalar(1 + power * 0.171);
-    fire.color.setRGB(1, 0.135 + 0.55 * power, 0.008 + 0.17 * power);
-  };
-}
 
 export function guardianRites(scene: T.Scene, unit: number, halo: T.Texture) {
   const ground = node(scene, new T.Group());
