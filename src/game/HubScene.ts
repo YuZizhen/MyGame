@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { configureInterface } from "./Display";
+import { uses3D, set3D } from "./VaultView";
 import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { VAULT_ART } from "./VaultArtwork";
 import { quoteWorkshopRepair } from "../domain/armor";
@@ -190,6 +191,10 @@ export class HubScene extends Phaser.Scene {
       { view: "preparation", label: "战前配装", key: "4" },
     ];
     entries.forEach((entry, index) => this.createNavButton(40, 152 + index * 54, 152, 42, entry, this.view === entry.view));
+    this.createButton(40, 402, 152, 39, uses3D(this) ? "地牢画面 · 3D" : "地牢画面 · 2.5D", "secondary", () => {
+      set3D(this, !uses3D(this));
+      this.render();
+    }).setName("vault-view-switch");
 
     this.graphics.lineStyle(1, 0x273138, 0.9).lineBetween(40, 557, 192, 557);
     this.addText(44, 576, "灰烬币", { fontSize: "12px", color: "#7f8c91" });

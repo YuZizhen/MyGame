@@ -2,6 +2,7 @@ import * as T from "three";
 import { band, glow, line, mesh, node, orb, weld } from "./model";
 import { pauldron, plate, regalia } from "./Regalia";
 import { rites } from "./Rites";
+import { relics } from "./Relics";
 import type { MeleeLook, RangedLook } from "../game/WeaponAppearance";
 
 export type Relic = MeleeLook | RangedLook;
@@ -76,7 +77,7 @@ function embroidered(cloth: T.MeshStandardMaterial, patina: T.Texture) {
   return m;
 }
 
-export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
+export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture, inDungeon = false) {
   const iron = steel(0x394352, 0.76, 0.39),
     shade = steel(0x182135, 0.78, 0.33),
     gold = steel(0xb7773d, 0.72, 0.44);
@@ -100,7 +101,7 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
     m.bumpScale = m === cloth ? 0.002 : 0.00084;
   }
   const root = node(scene, new T.Group());
-  const effects = rites(root, halo);
+  const effects = rites(root, halo, inDungeon);
   function contact(w: number, d: number) {
     const m = mesh(
       root,
@@ -314,6 +315,9 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
   weld(staff);
   weld(blade);
   const tip = bone(grip, 0, 1.26);
+  const equip = relics(grip, chest, shade, gold, halo);
+  const aim = new T.Quaternion();
+  const sight = new T.Quaternion();
   const toeHeight = 0.131;
   return {
     root,
@@ -371,7 +375,20 @@ export function hunter(scene: T.Scene, halo: T.Texture, patina: T.Texture) {
         -0.12,
         1.06 - 0.92 * hit,
       );
-      blade.visible = !magic;
+      if (look === "pistol" || look === "rifle" || look === "ember-projector" || look === "arc-projector") {
+        // Cancel the wrist's gait rotation to keep the held relic pointing at the cursor.
+        const { arm, fore } = limbs[0];
+        arm.rotation.set(-0.89 + 0.31 * hit, -0.05, -0.13);
+        fore.rotation.x = -0.54 - 0.78 * reload;
+        limbs[1].arm.rotation.set(-0.79, -0.67, 0.08);
+        limbs[1].fore.rotation.x = -0.91;
+        aim.copy(hips.quaternion).multiply(chest.quaternion).multiply(arm.quaternion).multiply(fore.quaternion);
+        grip.quaternion
+          .copy(aim.invert())
+          .multiply(sight.setFromEuler(new T.Euler(Math.PI / 2 - 0.11 * hit - 0.85 * reload, 0.19, 0, "YXZ")));
+      }
+      equip(look, hit, t);
+      blade.visible = look === "blade";
       staff.visible = magic;
       orbit.rotation.set(0.4 * sin(t * 3), t * 1.7, t * 1.35);
       bladeAura.material.opacity = 0.29 + 0.12 * sin(5 * t) + 0.56 * hit;

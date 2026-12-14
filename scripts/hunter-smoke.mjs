@@ -1,23 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium } from "playwright-core";
-
-const executablePath = process.env.BROWSER_PATH ?? process.env.EDGE_PATH ?? [
-  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
-  "C:/Program Files/Google/Chrome/Application/chrome.exe",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/google-chrome", "/usr/bin/chromium",
-].find(existsSync);
+import { launchWebGL } from "./webgl.mjs";
 
 const source = pathToFileURL(resolve(process.argv[2] ?? "hunter-preview.html")).href;
-const browser = await chromium.launch({
-  executablePath,
-  headless: true,
-  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-});
+const browser = await launchWebGL();
 try {
   const page = await browser.newPage({ viewport: { width: 860, height: 540 }, offline: true });
   const errors = [];

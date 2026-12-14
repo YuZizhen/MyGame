@@ -83,9 +83,10 @@ function crescent() {
 }
 
 // Reuse the same buffers every swing. Gameplay supplies action timing and facing.
-export function rites(root: T.Group, halo: T.Texture) {
+export function rites(root: T.Group, halo: T.Texture, inDungeon: boolean) {
   const seal = sealMap();
   const group = node(root, new T.Group());
+  if (inDungeon) group.scale.set(0.82, 0.72, 0.82);
   const sigil = new T.MeshBasicMaterial({ ...additive, map: seal });
   const disc = mesh(group, new T.PlaneGeometry(1, 1), sigil, 0, 0.029);
   disc.rotation.x = -Math.PI / 2;
@@ -112,7 +113,7 @@ export function rites(root: T.Group, halo: T.Texture) {
     root,
     new T.Points(
       new T.BufferGeometry(),
-      new T.PointsMaterial({ ...additive, map: halo, size: 0.093, color: 0xff972f }),
+      new T.PointsMaterial({ ...additive, map: halo, size: inDungeon ? 5 : 0.093, color: 0xff972f }),
     ),
   );
   const dust = new T.BufferAttribute(new Float32Array(34 * 3), 3);
@@ -130,6 +131,9 @@ export function rites(root: T.Group, halo: T.Texture) {
     }
     dust.needsUpdate = true;
     const phase = roll || attack;
+    const shot = !roll && ["pistol", "rifle", "arc-projector", "ember-projector"].includes(look);
+    disc.visible = !shot;
+    motes.visible = !shot;
     group.visible = phase > 0 && phase < 1;
     if (!group.visible) {
       flash.intensity = 0;
@@ -143,9 +147,9 @@ export function rites(root: T.Group, halo: T.Texture) {
     sigil.color.set(color);
     sigil.opacity = peak * (radial ? 0.94 : 0.47);
     flash.color.set(color);
-    flash.intensity = peak ** 4 * 10;
+    flash.intensity = peak ** 4 * (shot ? 2 : inDungeon ? 6 : 10);
     pulse.material.color.set(color);
-    pulse.material.opacity = peak ** 3 * 0.7;
+    pulse.material.opacity = shot ? 0 : peak ** 3 * 0.7;
     pulse.position.set(1.29 * sin((phase - 0.5) * 4), 0.89, 1.21 * cos((phase - 0.5) * 4));
     blast.color.set(ice ? 0x99faff : 0xffc583);
     blast.opacity = peak ** 2;

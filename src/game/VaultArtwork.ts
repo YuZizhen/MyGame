@@ -250,7 +250,7 @@ function swatchCoordinate(coordinate: number): number {
 
 // Bend the repeating lava veins in both axes. A full period wraps seamlessly,
 // and the displacement is baked once instead of running a per-frame shader.
-function lavaSwatch(source: HTMLImageElement, size: number): HTMLCanvasElement {
+export function lavaSwatch(source: HTMLImageElement, size: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;

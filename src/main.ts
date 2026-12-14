@@ -15,6 +15,7 @@ const game = new Phaser.Game({
   type: rendererType,
   parent: "game",
   backgroundColor: "#080b0f",
+  transparent: true,
   pixelArt: false,
   antialias: true,
   physics: {

@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { createServer } from "vite";
+import { launchWebGL } from "./webgl.mjs";
+
+const server = await createServer({ server: { host: "127.0.0.1", port: 0 } });
+let browser;
+try {
+  await server.listen();
+  const base = server.resolvedUrls.local[0];
+  browser = await launchWebGL();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  page.setDefaultTimeout(45000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && !msg.text().includes("404")) errors.push(msg.text());
+  });
+  const capture = async (name) => {
+    if (process.env.ASHEN_ART_PREVIEW_DIR) {
+      await page.screenshot({ path: join(process.env.ASHEN_ART_PREVIEW_DIR, name + ".png") });
+    }
+  };
+  await page.goto(base + "?view=3d&qa=chest");
+  await page.waitForSelector(".vault3d");
+  assert(
+    await page.evaluate(() => {
+      const game = window.__ASHEN_GAME__;
+      const world = document.querySelector(".vault3d").getBoundingClientRect();
+      const controls = game.canvas.getBoundingClientRect();
+      return (
+        Math.abs(controls.left - world.left) < 1 &&
+        Math.abs(controls.width - world.width) < 1 &&
+        Math.abs(controls.top - world.top) < 1 &&
+        Math.abs(controls.height - world.height) < 1 &&
+        game.scene.getScene("GameScene").cameras.main.transparent
+      );
+    }),
+    "3D world and input canvases diverged",
+  );
+  await page.mouse.move(490, 551);
+  await capture("vault-chest");
+  await page.keyboard.down("e");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
+  await page.keyboard.up("e");
+  await page.waitForFunction(
+    () => window.__ASHEN_GAME__.scene.getScene("GameScene").activeLootChest.revealedItemIds.size > 0,
+  );
+  await page.keyboard.press("1");
+  await page.waitForFunction(() =>
+    window.__ASHEN_GAME__.scene
+      .getScene("GameScene")
+      .loadout.backpack.pockets.some((p) => p.placements.length > 0),
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.__ASHEN_GAME__.scene.getScene("GameScene").lootPanelOpen);
+  await page.evaluate(() => {
+    const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    s.player.body.reset(s.dropPackExitPortal.x, s.dropPackExitPortal.y);
+  });
+  await page.keyboard.down("e");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").extractionPanelOpen);
+  await page.keyboard.up("e");
+  await page.keyboard.press("1");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").runState === "won");
+  await page.keyboard.down("r");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.isActive("HubScene"));
+  await page.keyboard.up("r");
+  assert.equal(await page.locator(".vault3d").count(), 0);
+  console.log("Chest search, pickup, extraction and 3D cleanup passed");
+  await page.mouse.click(109, 421);
+  await page.waitForFunction(() => !window.__ASHEN_GAME__.registry.get("ashen-vault.view"));
+  await page.mouse.click(109, 421);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.registry.get("ashen-vault.view"));
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("HubScene").view === "preparation");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".vault3d");
+  await page.mouse.move(915, 545);
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").facing > 0);
+  await capture("vault-spawn");
+  await page.keyboard.down("d");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").player.body.velocity.x > 0);
+  await page.keyboard.up("d");
+  await page.keyboard.down("Space");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").attackReadyAt > 0);
+  await page.keyboard.up("Space");
+  const looks = await page.evaluate(async () => {
+    const { MARKET_CATALOG } = await import("/src/profile/profileStore.ts");
+    const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const seen = [];
+    const swing = s.vaultView.swing;
+    s.vaultView.swing = (time, look, interval) => {
+      seen.push(look);
+      swing(time, look, interval);
+    };
+    const equipped = s.loadout;
+    const axe = { ...equipped.weapon, definitionId: "breach_axe", icon: "axe" };
+    const stock = MARKET_CATALOG.map(({ item }) => item).filter((item) => item.weaponStats);
+    for (const item of [axe, ...stock]) {
+      const ranged = item.weaponStats.kind === "ranged";
+      s.loadout = ranged
+        ? {
+            ...equipped,
+            rangedWeapon: { ...item, id: item.definitionId, weaponStats: { ...item.weaponStats, loadedAmmo: 1 } },
+          }
+        : { ...equipped, weapon: item };
+      s.selectWeaponSlot(ranged ? 2 : 1);
+      s.attackReadyAt = 0;
+      s.performAttack(s.time.now);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!s.vaultView) throw new Error("3D renderer failed on " + item.definitionId);
+    }
+    s.vaultView.swing = swing;
+    s.loadout = equipped;
+    s.selectWeaponSlot(1);
+    return seen;
+  });
+  for (const look of [
+    "axe",
+    "pistol",
+    "rifle",
+    "ember-projector",
+    "arc-projector",
+    "crystal-staff",
+    "crystal-saw",
+  ]) {
+    assert(looks.includes(look), "Missing 3D attack for " + look);
+  }
+  console.log("Alternate 3D equipment and attack effects passed");
+  await page.keyboard.down("Shift");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").rollReadyAt > 0);
+  await page.keyboard.up("Shift");
+  await page.evaluate(() => {
+    const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    const canvas = document.querySelector(".vault3d");
+    canvas.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext();
+    window.__savedLoadout = s.loadout;
+  });
+  await page.waitForFunction(() => !document.querySelector(".vault3d"));
+  assert(
+    await page.evaluate(() => {
+      const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      return !s.cameras.main.transparent && s.loadout === window.__savedLoadout && s.runState === "playing";
+    }),
+    "WebGL fallback should preserve the current run",
+  );
+  console.log("Hub switch, second deployment, movement, attack, roll and context loss passed");
+  await page.goto(base + "?view=3d&qa=boss");
+  await page.waitForSelector(".vault3d");
+  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").cameras.main.zoom < 0.76);
+  await capture("vault-guardian");
+  assert.deepEqual(errors, []);
+  console.log("3D boss camera passed");
+} finally {
+  await browser?.close();
+  await server.close();
+}

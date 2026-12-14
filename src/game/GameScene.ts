@@ -1,14 +1,15 @@
 import Phaser from "phaser";
 import { RENDER_SCALE } from "./Display";
 import { createFlyingCrystal, showArcBolt, showBossShockwave, showFlameCone, showFreezeBurst, showImpact, showShot, showSweep, type BurstKind } from "./CombatEffects";
-import { meleeLook, rangedLook } from "./WeaponAppearance";
+import { meleeLook, rangedLook, weaponLook } from "./WeaponAppearance";
+import { mountVault, uses3D, type VaultRenderer } from "./VaultView";
 import { applyCrystalChill, chilledMovement, type CrystalChill } from "./CrystalChill";
 import { crystalContactDistance } from "./CrystalProjectile";
 import { AXE_STUMBLE_MS, AXE_STUMBLE_RECOVERY_MS, enemyHitPose, stumbleSpeed, type EnemyHitReaction } from "./EnemyHitReaction";
 import { corruptionEffects, itemCorruption } from "./Corruption";
 import { createCorruptionAura } from "./CorruptionArtwork";
 import { attachHunterMovement } from "./HunterMovement";
-import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES } from "./VaultArtwork";
+import { attachActorArtwork, drawMaterialLayer, prepareVaultArtwork, SCENERY_TEXTURES, VAULT_ART } from "./VaultArtwork";
 import { dressVaultWalls, markVaultPassages } from "./VaultScenery";
 import { contactShadow, lightVault, VaultFog } from "./VaultLighting";
 import { drawVaultTerrain, type CaveColumn } from "./VaultTerrainArtwork";
@@ -204,6 +205,7 @@ interface LoadoutDropPayload extends LoadoutItemPayload {
 }
 
 export class GameScene extends Phaser.Scene {
+  private vaultView?: VaultRenderer;
   private dungeon!: DungeonData;
   private caveColumns: CaveColumn[] = [];
   private worldWidth = 0;
@@ -308,9 +310,13 @@ export class GameScene extends Phaser.Scene {
     this.drawDungeon();
     this.createWalls();
     this.createPlayer();
+    const in3D = uses3D(this);
+    const covered = in3D ? this.children.list.filter(o => o !== this.corruptionAura && o.name !== "vault-embers") : [];
     this.createDropPackExitPortal();
     this.createChests();
+    const enemyStart = this.children.list.length;
     this.createEnemies();
+    if (in3D) covered.push(...this.children.list.slice(enemyStart));
     this.createFog();
     this.createControls();
 
@@ -394,6 +400,23 @@ export class GameScene extends Phaser.Scene {
 
     this.discoverRoom(this.dungeon.startRoom);
     this.updateFog(true);
+
+    if (in3D) {
+      const image = this.textures.get(VAULT_ART.materials).getSourceImage();
+      if (image instanceof HTMLImageElement) mountVault(this, {
+        image, dungeon: this.dungeon, player: this.player, enemies: this.mobs, chests: this.chests, tileSize: TILE_SIZE,
+        torches: covered.filter(o => o.name === "vault-passage-torch" || o.name === "vault-wall-torch")
+          .map(o => o as Phaser.GameObjects.Image).map(({ x, y }) => ({ x: x / TILE_SIZE, y: y / TILE_SIZE })),
+      }, covered, view => {
+        const now = this.time.now;
+        const roll = now < this.rollingUntil ? 1 - (this.rollingUntil - now) / 380 : 0;
+        const reload = this.reloadAction;
+        const progress = reload ? Phaser.Math.Clamp((now - reload.startedAt) / (reload.completesAt - reload.startedAt), 0, 1) : 0;
+        const item = this.selectedWeaponSlot === 2 ? this.loadout.rangedWeapon : this.loadout.weapon;
+        view.render(this.cameras.main, now, weaponLook(item), roll, roll ? this.rollDirection.angle() : this.facing,
+          Math.sin(progress * Math.PI), this.pauseMenuOpen || this.runState !== "playing");
+      }, view => { this.vaultView = view; });
+    }
 
     this.refreshProfileSummary();
     if (!this.scene.isActive("HudScene")) {
@@ -1889,6 +1912,7 @@ export class GameScene extends Phaser.Scene {
     const axe = look === "axe";
     const saw = look === "crystal-saw";
     this.hunterArtwork?.swing(time, weapon, this.selectedWeaponSlot === 2);
+    this.vaultView?.swing(time, look, weaponStats.attackIntervalMs);
     if (saw) {
       this.performSawCut(weaponStats);
       return;
@@ -1966,6 +1990,7 @@ export class GameScene extends Phaser.Scene {
     const range = stats.range ?? 720;
     const look = rangedLook(weapon);
     const visualMuzzle = this.hunterArtwork?.shoot(time, weapon);
+    this.vaultView?.swing(time, look, stats.attackIntervalMs);
     if (look === "crystal-staff") {
       const aimDistance = Math.min(range, this.aimDistance);
       const aim = { x: this.player.x + Math.cos(this.facing) * aimDistance, y: this.player.y + Math.sin(this.facing) * aimDistance };
