@@ -248,26 +248,63 @@ function swatchCoordinate(coordinate: number): number {
   return isMirroredTile(coordinate) ? SWATCH_TILES - 1 - position : position;
 }
 
+// Bend the repeating lava veins in both axes. A full period wraps seamlessly,
+// and the displacement is baked once instead of running a per-frame shader.
+function lavaSwatch(source: HTMLImageElement, size: number): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const half = size / 2;
+  ctx.drawImage(source, source.width / 2, 0, source.width / 2, source.height / 2, 0, 0, half, half);
+  const sample = new Uint32Array(ctx.getImageData(0, 0, half, half).data.buffer);
+  const image = ctx.createImageData(size, size);
+  const output = new Uint32Array(image.data.buffer);
+  const offsets = Array.from({ length: size }, (_, i) => {
+    const t = i * 2 * Math.PI / size;
+    return Math.round(66 * Math.sin(t) + 27 * Math.cos(3 * t) + 8 * Math.sin(7 * t));
+  });
+  const mirror = (v: number) => v < half ? v : size - 1 - v;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + size + offsets[y]) % size;
+      const v = (y + size - offsets[u]) % size;
+      output[y * size + x] = sample[mirror(v) * half + mirror(u)];
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+const LAVA_OFFSET = 2 * TILES_PER_SWATCH;
+const LAVA_SIDE = SWATCH_TILES * 2;
+
 function prepareMaterialTiles(scene: Phaser.Scene, tileSize: number): boolean {
   if (scene.textures.exists(TILE_TEXTURE)) return true;
   const source = sourceImage(scene, VAULT_ART.materials);
   if (!source) return false;
   const stride = tileSize + PADDING * 2;
   const texture = scene.textures.createCanvas(TILE_TEXTURE,
-    ATLAS_COLUMNS * stride, 4 * TILES_PER_SWATCH / ATLAS_COLUMNS * stride);
+    ATLAS_COLUMNS * stride, (LAVA_OFFSET + LAVA_SIDE ** 2) / ATLAS_COLUMNS * stride);
   if (!texture) return false;
   const { context } = texture;
   const sourceWidth = source.width / (SWATCH_TILES * 2);
   const sourceHeight = source.height / (SWATCH_TILES * 2);
   context.imageSmoothingQuality = "high";
-  for (let material = 0; material < 4; material += 1) {
-    for (let tile = 0; tile < TILES_PER_SWATCH; tile += 1) {
-      const sx = (material % 2 * SWATCH_TILES + tile % SWATCH_TILES) * sourceWidth;
-      const sy = (Math.floor(material / 2) * SWATCH_TILES + Math.floor(tile / SWATCH_TILES)) * sourceHeight;
-      const index = material * TILES_PER_SWATCH + tile;
+  const materials = [
+    { image: source, side: SWATCH_TILES, left: 0, top: 0, w: sourceWidth, h: sourceHeight, offset: 0 },
+    { image: source, side: SWATCH_TILES, left: source.width / 2, top: source.height / 2,
+      w: sourceWidth, h: sourceHeight, offset: TILES_PER_SWATCH },
+    { image: lavaSwatch(source, LAVA_SIDE * tileSize), side: LAVA_SIDE, left: 0, top: 0,
+      w: tileSize, h: tileSize, offset: LAVA_OFFSET },
+  ];
+  for (const { image, side, left, top, w, h, offset } of materials) {
+    for (let tile = 0; tile < side ** 2; tile += 1) {
+      const sx = left + tile % side * w;
+      const sy = top + Math.floor(tile / side) * h;
+      const index = offset + tile;
       const x = index % ATLAS_COLUMNS * stride + PADDING;
       const y = Math.floor(index / ATLAS_COLUMNS) * stride + PADDING;
-      context.drawImage(source, sx, sy, sourceWidth, sourceHeight, x, y, tileSize, tileSize);
+      context.drawImage(image, sx, sy, w, h, x, y, tileSize, tileSize);
       // Extrude border pixels so linear filtering can't sample unpainted gaps between tiles.
       const canvas = texture.getCanvas();
       context.drawImage(canvas, x, y, 1, tileSize, x - 1, y, 1, tileSize);
@@ -288,12 +325,10 @@ export function drawMaterialLayer(
   if (!prepareMaterialTiles(scene, tileSize)) return false;
   const { bossRoom, width, height, tiles } = dungeon;
   const data = Array.from({ length: height }, (_, y) => Array.from({ length: width }, (_, x) => {
-    const ground = tiles[y * width + x] !== 0;
+    if (!tiles[y * width + x]) return LAVA_OFFSET + y % LAVA_SIDE * LAVA_SIDE + x % LAVA_SIDE;
     const bossFloor = x >= bossRoom.x && x < bossRoom.x + bossRoom.width
       && y >= bossRoom.y && y < bossRoom.y + bossRoom.height;
-    const wall = y < height - 1 && tiles[(y + 1) * width + x] === 1;
-    const material = ground ? (bossFloor ? 3 : 0) : wall ? 2 : 1;
-    return material * TILES_PER_SWATCH + swatchCoordinate(y) * SWATCH_TILES + swatchCoordinate(x);
+    return (bossFloor ? TILES_PER_SWATCH : 0) + swatchCoordinate(y) * SWATCH_TILES + swatchCoordinate(x);
   }));
   const map = scene.make.tilemap({ data, tileWidth: tileSize, tileHeight: tileSize });
   const set = map.addTilesetImage(TILE_TEXTURE, TILE_TEXTURE, tileSize, tileSize, PADDING, PADDING * 2, 0);
@@ -308,6 +343,7 @@ export function drawMaterialLayer(
   }
   // Mirror alternate repeats to join the same edges of each material swatch.
   layer.forEachTile((tile) => {
+    if (tile.index >= LAVA_OFFSET) return;
     tile.flipX = isMirroredTile(tile.x);
     tile.flipY = isMirroredTile(tile.y);
   });

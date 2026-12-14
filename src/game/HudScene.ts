@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { configureInterface, RENDER_SCALE, VIEW_HEIGHT, VIEW_WIDTH } from "./Display";
 import { AMMO_INFO, formatAmmo } from "../domain/relicWeapons";
 import { corruptionBoostLabel, corruptionEffects, formatCorruption, itemCorruption, MAX_EFFECTIVE_CORRUPTION } from "./Corruption";
 import { createCorruptionVignette } from "./CorruptionArtwork";
@@ -139,10 +140,11 @@ export class HudScene extends Phaser.Scene {
   }
 
   create(): void {
+    configureInterface(this);
     this.registry.set("itemDetailOpen", false);
     this.input.mouse?.disableContextMenu();
-    this.input.dragDistanceThreshold = 9;
-    this.corruptionVignette = createCorruptionVignette(this).setDisplaySize(this.scale.width, this.scale.height);
+    this.input.dragDistanceThreshold = 9 * RENDER_SCALE;
+    this.corruptionVignette = createCorruptionVignette(this).setDisplaySize(VIEW_WIDTH, VIEW_HEIGHT);
     this.statusGraphics = this.add.graphics();
     this.quickbarGraphics = this.add.graphics().setDepth(20);
     this.quickIcons = [];
@@ -1382,7 +1384,7 @@ export class HudScene extends Phaser.Scene {
           if (!dragging) hitArea.setFillStyle(0xffffff, 0.001).setStrokeStyle();
         };
         const destinationFor = (pointer: Phaser.Input.Pointer) =>
-          this.resolveLoadoutDrop(pointer.x, pointer.y, grabX, grabY, size);
+          this.resolveLoadoutDrop(pointer.x / RENDER_SCALE, pointer.y / RENDER_SCALE, grabX, grabY, size);
         hitArea.on(Phaser.Input.Events.POINTER_OVER, () => {
           if (!dragged) hitArea.setStrokeStyle(2, 0xf0e4d2, 0.55);
         });
@@ -1390,8 +1392,8 @@ export class HudScene extends Phaser.Scene {
           if (!dragged) hitArea.setStrokeStyle();
         });
         hitArea.on(Phaser.Input.Events.POINTER_DOWN, (pointer: Phaser.Input.Pointer) => {
-          pressX = pointer.x;
-          pressY = pointer.y;
+          pressX = pointer.x / RENDER_SCALE;
+          pressY = pointer.y / RENDER_SCALE;
           dragged = false;
           const shiftKey = Boolean((pointer.event as MouseEvent).shiftKey);
           modifiedAction = pointer.rightButtonDown() || shiftKey;
@@ -1403,7 +1405,7 @@ export class HudScene extends Phaser.Scene {
           }
         });
         hitArea.on(Phaser.Input.Events.POINTER_UP, (pointer: Phaser.Input.Pointer) => {
-          const distance = Phaser.Math.Distance.Between(pressX, pressY, pointer.x, pointer.y);
+          const distance = Phaser.Math.Distance.Between(pressX, pressY, pointer.x / RENDER_SCALE, pointer.y / RENDER_SCALE);
           if (!modifiedAction && !dragged && distance < 9) {
             this.selectItem({
               source: containerSlot,
@@ -1437,7 +1439,7 @@ export class HudScene extends Phaser.Scene {
               const { zone } = destination;
               positionItem(zone.x + destination.x * zone.cell, zone.y + destination.y * zone.cell, zone.cell, true);
             } else {
-              positionItem(pointer.x - grabX * cell, pointer.y - grabY * cell, cell, true);
+              positionItem(pointer.x / RENDER_SCALE - grabX * cell, pointer.y / RENDER_SCALE - grabY * cell, cell, true);
             }
             const preview = destination
               ? moveStoredItemToPosition(

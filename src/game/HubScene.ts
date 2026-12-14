@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { configureInterface } from "./Display";
 import { addInventoryIcon, inventoryIcon } from "./InventoryArtwork";
 import { VAULT_ART } from "./VaultArtwork";
 import { quoteWorkshopRepair } from "../domain/armor";
@@ -69,6 +70,7 @@ export class HubScene extends Phaser.Scene {
   }
 
   create(): void {
+    configureInterface(this);
     this.view = "home";
     this.registry.set("appMode", "hub");
     this.registry.set("lootPanelOpen", false);

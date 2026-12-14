@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { RENDER_SCALE } from "./Display";
 import { createFlyingCrystal, showArcBolt, showBossShockwave, showFlameCone, showFreezeBurst, showImpact, showShot, showSweep, type BurstKind } from "./CombatEffects";
 import { meleeLook, rangedLook } from "./WeaponAppearance";
 import { applyCrystalChill, chilledMovement, type CrystalChill } from "./CrystalChill";
@@ -320,7 +321,7 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.enemyGroup, this.chestBlockerGroup);
     this.physics.add.collider(this.enemyGroup, this.enemyGroup);
 
-    this.cameras.main.setZoom(1);
+    this.cameras.main.setZoom(RENDER_SCALE);
     this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
 
     this.mapState = {
@@ -2692,7 +2693,7 @@ export class GameScene extends Phaser.Scene {
     this.mapState.bossActive = true;
     this.markMapDirty();
     this.cameras.main.stopFollow();
-    this.tweens.add({ targets: this.cameras.main, zoom: 0.74, duration: 900, ease: "Sine.easeInOut" });
+    this.tweens.add({ targets: this.cameras.main, zoom: RENDER_SCALE * 0.74, duration: 900, ease: "Sine.easeInOut" });
     this.tweens.add({ targets: this, visionRadius: BOSS_VISION_RADIUS, duration: 900, ease: "Sine.easeInOut" });
     this.game.events.emit("hud:banner", "遗迹守门人苏醒\n视野范围已扩大");
     this.game.events.emit("audio:event", "boss.encounter.start");
@@ -2705,12 +2706,9 @@ export class GameScene extends Phaser.Scene {
     if (offset.length() > 260) offset.setLength(260);
     const centerX = this.player.x + offset.x;
     const centerY = this.player.y + offset.y;
-    const viewWidth = camera.width / camera.zoom;
-    const viewHeight = camera.height / camera.zoom;
-    const targetX = Phaser.Math.Clamp(centerX - viewWidth / 2, 0, Math.max(0, this.worldWidth - viewWidth));
-    const targetY = Phaser.Math.Clamp(centerY - viewHeight / 2, 0, Math.max(0, this.worldHeight - viewHeight));
-    camera.scrollX = Phaser.Math.Linear(camera.scrollX, targetX, 0.075);
-    camera.scrollY = Phaser.Math.Linear(camera.scrollY, targetY, 0.075);
+    const target = camera.getScroll(centerX, centerY);
+    camera.scrollX = Phaser.Math.Linear(camera.scrollX, target.x, 0.075);
+    camera.scrollY = Phaser.Math.Linear(camera.scrollY, target.y, 0.075);
   }
 
   private handleBossDefeated(): void {
@@ -2757,7 +2755,7 @@ export class GameScene extends Phaser.Scene {
     this.registerNewChest(bossChest, true);
 
     this.time.delayedCall(1500, () => {
-      this.tweens.add({ targets: this.cameras.main, zoom: 1, duration: 1000, ease: "Sine.easeInOut" });
+      this.tweens.add({ targets: this.cameras.main, zoom: RENDER_SCALE, duration: 1000, ease: "Sine.easeInOut" });
       this.tweens.add({ targets: this, visionRadius: DEFAULT_VISION_RADIUS, duration: 1000 });
       this.cameras.main.startFollow(this.player, true, 0.12, 0.12);
     });

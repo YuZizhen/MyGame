@@ -1166,6 +1166,8 @@ try {
   });
   assert(keyboardLoot.storedItems === 1, "Number key 1 did not take the first chest item");
 
+  // Exercise real pointer input at a different backing resolution from the logical HUD.
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(`${BASE_URL}/?qa=pickup`);
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__?.scene?.getScene("GameScene");
@@ -1179,6 +1181,11 @@ try {
   const dragSetup = await page.evaluate(() => {
     const game = window.__ASHEN_GAME__;
     const scene = game.scene.getScene("GameScene");
+    const camera = scene.cameras.main;
+    if (game.canvas.width !== 1920 || game.canvas.height !== 1080
+      || camera.width / camera.zoom !== 1280 || camera.height / camera.zoom !== 720) {
+      throw new Error("Full HD should retain the same gameplay view");
+    }
     const placement = scene.loadout.backpack.pockets[0].placements[0];
     const originalSize = { width: placement.item.width, height: placement.item.height };
     Object.assign(placement.item, { width: 2, height: 2 });
@@ -1265,6 +1272,7 @@ try {
     dragSetup.itemId,
   );
 
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(`${BASE_URL}/?qa=pickup`);
   await page.waitForFunction(() => {
     const scene = window.__ASHEN_GAME__?.scene?.getScene("GameScene");

@@ -6,6 +6,7 @@ import { BootScene } from "./game/BootScene";
 import { GameScene } from "./game/GameScene";
 import { HubScene } from "./game/HubScene";
 import { HudScene } from "./game/HudScene";
+import { RENDER_SCALE, VIEW_HEIGHT, VIEW_WIDTH } from "./game/Display";
 
 const rendererType = import.meta.env.DEV && new URLSearchParams(window.location.search).get("renderer") === "canvas"
   ? Phaser.CANVAS
@@ -16,8 +17,6 @@ const game = new Phaser.Game({
   backgroundColor: "#080b0f",
   pixelArt: false,
   antialias: true,
-  width: 1280,
-  height: 720,
   physics: {
     default: "arcade",
     arcade: {
@@ -28,8 +27,8 @@ const game = new Phaser.Game({
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: 1280,
-    height: 720,
+    width: VIEW_WIDTH * RENDER_SCALE,
+    height: VIEW_HEIGHT * RENDER_SCALE,
   },
   input: {
     touch: {

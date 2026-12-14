@@ -45,13 +45,10 @@ function drawEntrySeal(scene: Phaser.Scene, x: number, y: number): void {
       ctx.lineWidth = width;
       ctx.stroke();
     }
-    for (let i = 0; i < 96; i++) {
+    for (let i = 0; i < 96; i++, ctx.rotate(Math.PI / 48)) {
       ctx.fillStyle = i % 4 ? "#826342" : "#e5b875";
       ctx.fillRect(-1, 225, 2, i % 4 ? 6 : 15);
-      if (i % 12) {
-        ctx.rotate(Math.PI / 48);
-        continue;
-      }
+      if (i % 12) continue;
       ctx.beginPath();
       ctx.moveTo(0, 218);
       ctx.lineTo(10, 233);
@@ -68,7 +65,6 @@ function drawEntrySeal(scene: Phaser.Scene, x: number, y: number): void {
       ctx.shadowColor = "#ff7b1e";
       ctx.fillRect(-3, 230, 6, 9);
       ctx.shadowBlur = 0;
-      ctx.rotate(Math.PI / 48);
     }
     texture.refresh();
   }
@@ -83,14 +79,56 @@ function drawEntrySeal(scene: Phaser.Scene, x: number, y: number): void {
   }
 }
 
-function prepareRim(scene: Phaser.Scene, tileSize: number, variant: number, face: boolean): string {
-  const key = `vault-rim-${variant}-${face}`;
+function prepareRim(scene: Phaser.Scene, tileSize: number, variant: number, face: boolean, corner = false): string {
+  const key = `vault-rim-${variant}-${face}-${corner}`;
   if (scene.textures.exists(key)) return key;
   const texture = scene.textures.createCanvas(key, tileSize, tileSize * 2);
   if (!texture) return key;
   const ctx = texture.context;
-  const stone = scene.textures.get(VAULT_ART.materials).getSourceImage();
+  const source = scene.textures.exists(VAULT_ART.materials)
+    ? scene.textures.get(VAULT_ART.materials).getSourceImage() : undefined;
+  const stone = source instanceof HTMLImageElement ? source : undefined;
   ctx.translate(0, tileSize);
+  // A quarter of an ellipse joins perpendicular walls, including the deeper southern face.
+  const depth = face ? 53 : 28;
+  if (corner) {
+    ctx.translate(tileSize / 2, 0);
+    ctx.scale(28, depth);
+    ctx.beginPath();
+    ctx.moveTo(-0.08, -0.08);
+    ctx.lineTo(1, -0.08);
+    for (let i = 1; i < 8; i++) {
+      const angle = i * Math.PI / 16;
+      const radius = 0.96 + Math.sin(i * 17 + variant * 3) * 0.09;
+      ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    }
+    ctx.lineTo(-0.08, 1);
+    ctx.closePath();
+    ctx.clip();
+    if (stone) {
+      ctx.drawImage(stone, variant * stone.width / 16, stone.height * 0.6, stone.width / 22, stone.height / 9,
+        -0.1, -0.1, 1.2, 1.2);
+    }
+  } else {
+    paintStraightEdge(ctx, stone, tileSize, depth, variant);
+  }
+  const rim = corner
+    ? ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+    : ctx.createLinearGradient(0, 0, 0, -depth);
+  rim.addColorStop(0, "rgba(6,9,10,0.76)");
+  rim.addColorStop(0.12, "rgba(181,153,115,0.12)");
+  rim.addColorStop(0.22, "rgba(8,15,19,0.28)");
+  rim.addColorStop(0.68, "rgba(6,9,13,0.6)");
+  rim.addColorStop(1, face ? "rgba(196,56,9,0.4)" : "rgba(17,14,15,0.59)");
+  ctx.fillStyle = rim;
+  ctx.fillRect(-tileSize, -tileSize, tileSize * 2, tileSize * 2);
+  texture.refresh();
+  return key;
+}
+
+function paintStraightEdge(
+  ctx: CanvasRenderingContext2D, stone: HTMLImageElement | undefined, tileSize: number, depth: number, variant: number,
+): void {
   const shadow = ctx.createLinearGradient(0, 0, 0, tileSize);
   shadow.addColorStop(0, "rgba(2,5,9,0.91)");
   shadow.addColorStop(0.35, "rgba(4,8,11,0.4)");
@@ -98,7 +136,6 @@ function prepareRim(scene: Phaser.Scene, tileSize: number, variant: number, face
   ctx.fillStyle = shadow;
   ctx.fillRect(0, 0, tileSize, tileSize);
   // Local +Y points into the room. The exposed south face catches lava light.
-  const depth = face ? 53 : 28;
   ctx.beginPath();
   ctx.moveTo(0, 3);
   for (let i = 1; i < 8; i++) {
@@ -112,20 +149,10 @@ function prepareRim(scene: Phaser.Scene, tileSize: number, variant: number, face
   ctx.lineTo(0, -depth);
   ctx.closePath();
   ctx.clip();
-  if (stone instanceof HTMLImageElement) {
+  if (stone) {
     ctx.drawImage(stone, variant * stone.width / 16, stone.height * 0.6, stone.width / 14, stone.height / 9,
       0, -depth - 7, tileSize, depth + 14);
   }
-  const rim = ctx.createLinearGradient(0, -depth, 0, 6);
-  rim.addColorStop(0, face ? "rgba(196,56,9,0.4)" : "rgba(17,14,15,0.59)");
-  rim.addColorStop(0.32, "rgba(6,9,13,0.6)");
-  rim.addColorStop(0.74, "rgba(8,15,19,0.28)");
-  rim.addColorStop(0.82, "rgba(181,153,115,0.12)");
-  rim.addColorStop(1, "rgba(6,9,10,0.76)");
-  ctx.fillStyle = rim;
-  ctx.fillRect(0, -tileSize, tileSize, tileSize * 2);
-  texture.refresh();
-  return key;
 }
 
 export function lightVault(scene: Phaser.Scene, dungeon: DungeonData, tileSize: number): void {
@@ -144,6 +171,15 @@ export function lightVault(scene: Phaser.Scene, dungeon: DungeonData, tileSize: 
         const x = (col + 0.5 + dx / 2) * tileSize;
         const y = (row + 0.5 + dy / 2) * tileSize;
         scene.add.image(x, y, rims[side][hash % 6]).setAngle(side * 90).setDepth(-972);
+        // Cap exposed corners where two perpendicular rock faces meet.
+        const [nextX, nextY] = directions[(side + 1) % 4];
+        if (tiles[(row + nextY) * width + col + nextX] === 0) {
+          const cornerX = x + nextX * tileSize / 2;
+          const cornerY = y + nextY * tileSize / 2;
+          const south = dy + nextY > 0;
+          const cap = prepareRim(scene, tileSize, hash % 6, south, true);
+          scene.add.image(cornerX, cornerY, cap).setFlip(dx + nextX < 0, !south).setDepth(-972);
+        }
         if (hash % 4 === 0) {
           scene.add.image(x + dx * 48, y + dy * 48, "soft_glow").setDisplaySize(318, 230)
             .setAlpha(0.36).setDepth(-971).setBlendMode(Phaser.BlendModes.ADD);
@@ -160,8 +196,8 @@ export function lightVault(scene: Phaser.Scene, dungeon: DungeonData, tileSize: 
     if (room.isStart) drawEntrySeal(scene, x, y);
   }
   // A single camera-local emitter keeps work independent of dungeon size.
-  scene.add.particles(0, 0, "soft_glow", {
-    x: { min: -120, max: 1400 }, y: { min: 20, max: 850 },
+  scene.add.particles(scene.scale.width / 2, scene.scale.height / 2, "soft_glow", {
+    x: { min: -860, max: 860 }, y: { min: -480, max: 590 },
     lifespan: { min: 1900, max: 4700 }, frequency: 85,
     speedY: { min: -52, max: -17 }, speedX: { min: 5, max: 31 },
     scale: { min: 0.025, max: 0.075 }, alpha: { start: 1, end: 0 },
