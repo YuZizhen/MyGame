@@ -5,6 +5,7 @@ import { CHEST_DETAILS } from "../game/ChestCatalog";
 import { enemyHitPose, type EnemyHitReaction } from "../game/EnemyHitReaction";
 import { hunter, type Relic } from "./Hunter";
 import { creature } from "./Creatures";
+import { guardianRites } from "./Guardian";
 import { dungeonStage, PITCH, worldZ } from "./Dungeon";
 import { glow, haloMap, mesh, node, weld } from "./model";
 import { patinaMap, reflections } from "./Surfaces";
@@ -112,6 +113,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
     const hero = hunter(scene, halo, patina, true);
     const hurt = node(hero.root, glow(halo, 0xff3615, 2.42), 0, 1.17);
     const { tileSize: unit, player } = data;
+    const guardian = guardianRites(scene, unit, halo);
     const molds = new Map<Enemy["kind"], ReturnType<typeof creature>>();
     const enemies = data.enemies.map((e) => {
       let spawn = molds.get(e.kind);
@@ -133,6 +135,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
     let strike: { start: number; duration: number; look: Relic } | undefined;
     return {
       dispose,
+      guardian,
       swing(time: number, look: Relic, interval: number) {
         strike = { start: time, duration: Math.min(interval, look === "axe" ? 620 : 460), look };
       },
@@ -185,6 +188,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
         for (const { e, model, animate } of enemies) {
           const s = e.sprite;
           model.visible = !e.dead && s.active && s.visible && near(s.x, s.y);
+          const cast = e.kind === "boss" ? guardian.update(s.x, s.y, time, model.visible) : undefined;
           if (!model.visible) continue;
           const pose = enemyHitPose(e.hitReaction, time, s.rotation);
           model.position.set(
@@ -192,7 +196,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
             0.025,
             worldZ((s.y + (pose?.y ?? 0)) / unit + 0.42 * model.scale.x),
           );
-          model.rotation.y = Math.PI / 2 - s.rotation;
+          model.rotation.y = Math.PI / 2 - (cast?.angle ?? s.rotation);
           animate(
             elapsed,
             Math.min(1, (s.body?.velocity.length() ?? 0) / 96),
@@ -200,6 +204,7 @@ export function createVault(data: VaultData, canvas: HTMLCanvasElement) {
             time < (e.chill?.frozenUntil ?? 0),
             s.isTinted,
             pose?.rotation ?? 0,
+            cast,
           );
         }
         for (const chest of data.chests) {

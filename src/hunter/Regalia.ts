@@ -39,6 +39,19 @@ export function regalia(
   const ember = new T.MeshBasicMaterial({ color: 0xff941f, toneMapped: false });
   const core = new T.MeshBasicMaterial({ color: 0xffed9e, toneMapped: false });
   for (const s of [-1, 1]) {
+    // Gilded lames and a hanging chain trace the collar from the overhead camera.
+    for (let i = 0; i < 5; i++) {
+      const a = 0.3 + i * 0.54;
+      const x = s * 0.282 * Math.sin(a),
+        z = 0.235 * Math.cos(a);
+      plate(chest, gold, [x * 0.78, 0.658, z * 0.78], [x * 1.32, 0.518, z * 1.32], 0.042, 0.022);
+      orb(chest, ember, x, 0.617, z, 0.014, 0.014, 0.014);
+    }
+    line(chest, gold, 0.009, [s * 0.273, 0.605, 0.134], [s * 0.175, 0.463, 0.23], [s * 0.053, 0.482, 0.252]);
+    for (let i = 0; i < 4; i++) {
+      const y = 0.426 - i * 0.052;
+      orb(chest, gold, s * 0.187, y, 0.17, 0.013, 0.013, 0.013);
+    }
     // Crown blades sweep back so the face is still legible from above.
     for (let i = 0; i < 3; i++) {
       const x = 0.104 + 0.035 * i;
@@ -107,6 +120,11 @@ export function pauldron(
     line(arm, ember, 0.006, [s * 0.07, -0.015 - i * 0.037, 0.15], [s * 0.164, 0.026 - i * 0.052, 0.119], tip);
   }
   const stud = mesh(arm, new T.OctahedronGeometry(0.052), ember, s * 0.083, 0.018, 0.177);
+  for (let i = 0; i < 3; i++) {
+    const x = s * (0.099 + 0.046 * i);
+    plate(arm, gold, [x, 0.131, -0.05], [x + 0.038 * s, 0.228 - i * 0.024, -0.173], 0.031, 0.024);
+    orb(arm, gold, x, 0.049 - i * 0.019, 0.147, 0.014, 0.014, 0.014);
+  }
   stud.scale.set(0.78, 1.34, 0.67);
   node(arm, glow(halo, 0xff5308, 0.32), s * 0.086, 0.019, 0.2);
 }

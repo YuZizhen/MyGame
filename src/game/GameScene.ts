@@ -2585,6 +2585,7 @@ export class GameScene extends Phaser.Scene {
   private startBossSweep(mob: MobState): void {
     const windup = 650;
     const facing = Phaser.Math.Angle.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
+    this.vaultView?.guardian.begin("sweep", this.time.now, windup, facing);
     this.bossBusyUntil = this.time.now + windup;
     mob.nextAttackAt = this.bossBusyUntil + 1500;
     const warning = this.add.graphics().setDepth(mob.sprite.y - 1);
@@ -2595,6 +2596,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: warning, alpha: 0.8, duration: windup, onComplete: () => warning.destroy() });
     this.time.delayedCall(windup, () => {
       if (!this.bossEncounterActive || mob.dead) return;
+      this.vaultView?.guardian.fire(this.time.now);
       showSweep(this, mob.sprite, { radius: 190, facing, spread: 1.35 }, "boss");
       const distance = Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       const playerAngle = Phaser.Math.Angle.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
@@ -2610,6 +2612,7 @@ export class GameScene extends Phaser.Scene {
     mob.nextAttackAt = this.bossBusyUntil + 1700;
     this.bossChargeTarget.set(this.player.x, this.player.y);
     const angle = Phaser.Math.Angle.Between(mob.sprite.x, mob.sprite.y, this.bossChargeTarget.x, this.bossChargeTarget.y);
+    this.vaultView?.guardian.begin("charge", this.time.now, windup, angle);
     const distance = Math.min(620, Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.bossChargeTarget.x, this.bossChargeTarget.y));
     const warning = this.add
       .rectangle(mob.sprite.x, mob.sprite.y, distance, 110, 0xd94a45, 0.18)
@@ -2624,12 +2627,14 @@ export class GameScene extends Phaser.Scene {
       this.bossBusyUntil = 0;
       this.bossChargeHit = false;
       this.bossChargingUntil = this.time.now + 680;
+      this.vaultView?.guardian.fire(this.time.now);
       showImpact(this, mob.sprite, angle, "boss");
     });
   }
 
   private startBossPulse(mob: MobState): void {
     const windup = 900;
+    this.vaultView?.guardian.begin("pulse", this.time.now, windup, 0);
     this.bossBusyUntil = this.time.now + windup;
     mob.nextAttackAt = this.bossBusyUntil + 1900;
     const warning = this.add
@@ -2648,6 +2653,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.time.delayedCall(windup, () => {
       if (!this.bossEncounterActive || mob.dead) return;
+      this.vaultView?.guardian.fire(this.time.now);
       showBossShockwave(this, mob.sprite, 365);
       const distance = Phaser.Math.Distance.Between(mob.sprite.x, mob.sprite.y, this.player.x, this.player.y);
       if (distance <= 365) this.damagePlayer(14, mob.sprite.x, mob.sprite.y);

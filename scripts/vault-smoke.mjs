@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { createServer } from "vite";
 import { launchWebGL } from "./webgl.mjs";
 
-const server = await createServer({ server: { host: "127.0.0.1", port: 0 } });
+const server = await createServer({ server: { host: "127.0.0.1", port: 0, hmr: false } });
 let browser;
 try {
   await server.listen();
@@ -70,6 +70,7 @@ try {
   console.log("Chest search, pickup, extraction and 3D cleanup passed");
   await page.mouse.click(109, 421);
   await page.waitForFunction(() => !window.__ASHEN_GAME__.registry.get("ashen-vault.view"));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.mouse.click(109, 421);
   await page.waitForFunction(() => window.__ASHEN_GAME__.registry.get("ashen-vault.view"));
   await page.keyboard.press("Enter");
@@ -148,8 +149,33 @@ try {
   console.log("Hub switch, second deployment, movement, attack, roll and context loss passed");
   await page.goto(base + "?view=3d&qa=boss");
   await page.waitForSelector(".vault3d");
-  await page.waitForFunction(() => window.__ASHEN_GAME__.scene.getScene("GameScene").cameras.main.zoom < 0.76);
+  await page.waitForFunction(() => {
+    const cam = window.__ASHEN_GAME__.scene.getScene("GameScene").cameras.main;
+    return cam.zoom < (0.76 * cam.width) / 1280;
+  });
   await capture("vault-guardian");
+  await page.evaluate(() => {
+    const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+    s.boss.nextAttackAt = Infinity;
+    const fx = s.vaultView.guardian;
+    const update = fx.update;
+    window.__bossFX = [];
+    fx.update = (...args) => {
+      const cast = update(...args);
+      if (cast) window.__bossFX.push(cast.kind + (cast.released ? "-hit" : "-ready"));
+      return cast;
+    };
+  });
+  for (const attack of ["Sweep", "Charge", "Pulse"]) {
+    await page.evaluate((name) => {
+      const s = window.__ASHEN_GAME__.scene.getScene("GameScene");
+      window.__bossFX = [];
+      s["startBoss" + name](s.boss);
+    }, attack);
+    await page.waitForFunction((name) => window.__bossFX.includes(name + "-hit"), attack.toLowerCase());
+    assert(await page.evaluate((name) => window.__bossFX.includes(name + "-ready"), attack.toLowerCase()));
+  }
+  assert.equal(await page.locator(".vault3d").count(), 1);
   assert.deepEqual(errors, []);
   console.log("3D boss camera passed");
 } finally {

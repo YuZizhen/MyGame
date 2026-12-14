@@ -21,6 +21,8 @@
 
 ## 已完成
 
+- **守门人和角色细化**。守门人视觉缩放从 2.12 调到 2.43，加入分节弯角、背甲与日蚀光环。横扫、冲锋、震地由 GameScene 原技能开始和命中回调驱动 [Guardian.ts](src/hunter/Guardian.ts)，保留原有碰撞、伤害和红色预警。猎人增加护领、挂链和铆钉，小怪细化护爪和胸甲。开发服可用 `/?view=3d&qa=boss` 快速检查。已通过 `npm run check`、`npm run test:hunter` 和 `npm run test:3d`，后者增加三种技能的蓄力与释放检查，关闭热更新避免打包试演页时打断回归。
+
 - **3D 地牢**。前厅左侧可切换画面，偏好保存在 `ashen-vault.view`。首次使用 WebGL 时默认 3D，Canvas 默认 2.5D。可用 `?view=3d` 和 `?view=2d` 对照。进图时 [VaultView](src/game/VaultView.ts) 按需加载 [Three.js 地牢](src/hunter/Vault.ts)。地形、火光、角色、四类敌人、宝箱使用 3D。Phaser 保留碰撞、命中、攻击预警、迷雾、交互和存档。使用相机 PRE_RENDER 时的变换对齐两个画布。3D 初始化失败或上下文丢失会恢复同局的 Phaser 画面，退出时销毁 3D 资源。
 - **3D 猎人试演**。独立的 [hunter.html](hunter.html) 用于查看角色、骨骼披风、长剑和结晶法杖的动作与光效，可切换近景和战斗俯视，不读写存档。地牢与试演共用模型，地牢特效缩小以保持攻击预警可见。
 
